@@ -144,18 +144,9 @@ body.theming, body.theming * { transition: background-color .2s ease, border-col
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 ::selection { background: var(--sel); }
-/* Scrollbars: a thin pill tinted from the theme's text colour on a clear track: quiet at
-   rest, brighter and a little wider under the pointer, strongest while dragged. (Chrome
-   doesn't repaint a custom scrollbar when its panel is hovered, so it never hides.)
-   Firefox gets the standard thin scrollbar in the same colours. */
-:root { --sb: color-mix(in srgb, var(--text) 16%, transparent); --sb-hover: color-mix(in srgb, var(--text) 34%, transparent); --sb-active: color-mix(in srgb, var(--text) 48%, transparent); }
-::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
-::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-::-webkit-scrollbar-button { display: none; }
-::-webkit-scrollbar-thumb { min-height: 32px; min-width: 32px; border: 3px solid transparent; border-radius: 999px; background-color: var(--sb); background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: var(--sb-hover); }
-::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: var(--sb-active); }
-@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--sb) transparent; } }
+/* No visible scrollbars: panels still scroll with the trackpad or wheel (Shift+wheel sideways). */
+* { scrollbar-width: none; }
+::-webkit-scrollbar { display: none; }
 
 /* ============================================================== header
    Same columns as the body: the brand sits over the sidebar, the title over the editor. */
@@ -273,7 +264,10 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 .gutter div.err { color: var(--on-acc); background: var(--err); }
 .code { position: relative; flex: 1; min-width: 0; }
 .code pre, .code textarea { position: absolute; inset: 0; margin: 0; padding: var(--pad) var(--pad) 40vh; font: var(--fs-md)/var(--lh) var(--mono); tab-size: 4; white-space: pre; overflow: auto; border: 0; }
-.code pre { pointer-events: none; color: var(--code); overflow: hidden; }
+/* The highlighted text sits above the (transparent) textarea, so the selection is painted
+   under the characters, as in a real editor, instead of over them. */
+.code pre { pointer-events: none; color: var(--code); overflow: hidden; z-index: 1; }
+.code .hl-in { will-change: transform; }
 .code textarea { background: transparent; color: transparent; caret-color: var(--acc); resize: none; outline: none; }
 .code textarea::selection { background: var(--sel); color: transparent; }
 .code textarea::placeholder { color: var(--faint); }
@@ -632,7 +626,7 @@ const ta = $("#src"), hl = $("#hl"), gutter = $("#gutter"), errband = $("#errban
 let errLine = null;
 function renderEditor() {
   const v = ta.value;
-  hl.innerHTML = highlight(v);
+  hl.innerHTML = `<div class="hl-in">${highlight(v)}</div>`;
   const n = v.split("\n").length;
   if (gutter.childElementCount !== n || errLine !== gutter.dataset.err) {
     gutter.innerHTML = Array.from({ length: n }, (_, i) => `<div${i + 1 === errLine ? ' class="err"' : ""}>${i + 1}</div>`).join("") + "<div style='height:40vh'></div>";
@@ -641,7 +635,10 @@ function renderEditor() {
   syncScroll();
 }
 function syncScroll() {
-  hl.scrollTop = ta.scrollTop; hl.scrollLeft = ta.scrollLeft; gutter.scrollTop = ta.scrollTop;
+  // Move the highlighted text with the textarea's exact scroll offset. (Scrolling the <pre>
+  // itself can clamp short of the textarea, whose scroll range also counts its end padding.)
+  if (hl.firstChild) hl.firstChild.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
+  gutter.scrollTop = ta.scrollTop;
   if (errLine) { errband.style.display = "block"; errband.style.top = (12 + (errLine - 1) * 20 - ta.scrollTop) + "px"; }
   else errband.style.display = "none";
 }
@@ -960,11 +957,7 @@ function puzzleDoc(body) {
   span[title]{border-bottom:1px dotted ${t("faint")};cursor:help}
   p.day-success,.star{color:${t("warn")}}ul{padding-left:22px}
   ::selection{background:${t("sel")}}
-  ::-webkit-scrollbar{width:12px;height:12px;background:transparent}
-  ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
-  ::-webkit-scrollbar-thumb{min-height:32px;min-width:32px;border:3px solid transparent;border-radius:999px;background-color:${t("sb")};background-clip:padding-box}
-  ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{border-width:2px;background-color:${t("sb-hover")}}
-  @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:${t("sb")} transparent}}
+  *{scrollbar-width:none}::-webkit-scrollbar{display:none}
   </style>${body}`;
 }
 function renderPuzzle() {
