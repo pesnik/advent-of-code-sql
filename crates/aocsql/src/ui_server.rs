@@ -16,7 +16,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use aocsql_core::engine::{self, QueryResult};
 use aocsql_core::meta::{DataMeta, DayInfo, sha256_hex};
 use aocsql_core::runner::{self, InputSel, RunOptions, Solution};
-use aocsql_core::{DayId, examples, notes, scaffold, viz};
+use aocsql_core::{DayId, cookbook, examples, notes, scaffold, techniques, viz};
 use serde_json::{Value, json};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -104,7 +104,9 @@ fn handle(ctx: &Ctx, mut req: Request, index: &str, token: &str, port: u16, chan
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
 
     if path == "/" || path == "/index.html" {
+        // One piece with a Content-Length: the page is known in full, so no chunked encoding.
         let resp = Response::from_string(index)
+            .with_chunked_threshold(usize::MAX)
             .with_header(header("Content-Type", "text/html; charset=utf-8"))
             .with_header(header("Cache-Control", "no-store"))
             .with_header(header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src 'self' data:"));
@@ -153,6 +155,8 @@ fn handle(ctx: &Ctx, mut req: Request, index: &str, token: &str, port: u16, chan
         "/api/steps" => steps(ctx, &args),
         "/api/test" => test(ctx, &args),
         "/api/prefs" => save_prefs(&args),
+        "/api/techniques" => techniques_get(ctx, &args),
+        "/api/day/tags" => day_tags(ctx, &args),
         "/api/notes" => notes_get(ctx, &args),
         "/api/notes/save" => notes_save(ctx, &args),
         "/api/examples" => examples_list(ctx, &args),
@@ -508,6 +512,39 @@ fn save_prefs(a: &Value) -> Result<Value> {
 
 fn day_id(a: &Value) -> Result<DayId> {
     DayId::new(a["year"].as_u64().context("year")? as u16, a["day"].as_u64().context("day")? as u8)
+}
+
+/// The catalog, the cookbook across all days, and (with a day) what that day uses.
+fn techniques_get(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let catalog: Vec<Value> = techniques::CATALOG
+        .iter()
+        .map(|t| json!({"id": t.id, "title": t.title, "about": t.about, "detected": t.detected}))
+        .collect();
+    let index: Vec<Value> = cookbook::index(&ctx.ws)
+        .into_iter()
+        .map(|e| {
+            json!({"id": e.id, "title": e.title, "about": e.about, "detected": e.detected,
+                   "days": e.days.iter().map(|u| json!({"year": u.day.year, "day": u.day.day, "title": u.title,
+                       "stars": u.stars, "detected": u.detected, "tagged": u.tagged, "notes": u.has_notes})).collect::<Vec<_>>()})
+        })
+        .collect();
+    let day = day_id(a).ok().map(|d| {
+        let t = cookbook::of_day(&ctx.ws, d);
+        json!({"detected": t.detected, "tags": t.tags})
+    });
+    Ok(json!({"ok": true, "catalog": catalog, "index": index, "day": day}))
+}
+
+fn day_tags(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    let tags: Vec<String> = a["tags"]
+        .as_array()
+        .context("tags")?
+        .iter()
+        .filter_map(|v| v.as_str().map(|s| s.trim().to_ascii_lowercase()))
+        .collect();
+    scaffold::set_tags(&ctx.ws, d, &tags)?;
+    Ok(json!({"ok": true, "tags": tags}))
 }
 
 /// Both notes of a day (public with the SQL, private beside the input) and their starters.

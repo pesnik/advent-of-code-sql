@@ -371,6 +371,31 @@ const H = {
     if (!(a.engines ?? []).includes("duckdb")) throw new Error("keep at least one engine");
     return { ok: true, engines: ["duckdb"] };
   },
+  async techniques(a) {
+    const C = await core, catalog = C({ op: "catalog" });
+    const of = (rec) => {
+      const src = ["part1", "part2", "setup"].filter((k) => rec.files[k] && !(k !== "setup" && isStarter(rec, +k.slice(4)))).map((k) => rec.files[k]).join("\n;\n");
+      return { detected: C({ op: "techniques", src }), tags: rec.tags ?? [] };
+    };
+    const uses = new Map();
+    for (const rec of (await allDays()).sort((x, y) => x.year - y.year || x.day - y.day)) {
+      const t = of(rec), stars = ["part1", "part2"].filter((p) => rec.answers[p]).length;
+      for (const id of [...t.detected, ...t.tags.filter((x) => !t.detected.includes(x))]) {
+        if (!uses.has(id)) uses.set(id, []);
+        uses.get(id).push({ year: rec.year, day: rec.day, title: rec.title, stars, detected: t.detected.includes(id), tagged: t.tags.includes(id), notes: !!rec.notes?.public });
+      }
+    }
+    const index = catalog.map((c) => ({ ...c, days: uses.get(c.id) ?? [] }));
+    for (const [id, days] of [...uses].filter(([id]) => !catalog.some((c) => c.id === id)).sort()) index.push({ id, title: id, about: "", detected: false, days });
+    const rec = a.year && a.day ? await getDay(+a.year, +a.day) : null;
+    return { ok: true, catalog, index, day: rec ? of(rec) : null };
+  },
+  async "day/tags"(a) {
+    const rec = await mustDay(a), tags = (a.tags ?? []).map((t) => String(t).trim().toLowerCase());
+    const bad = tags.find((t) => !/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(t));
+    if (bad !== undefined) throw new Error(`not a tag: ${JSON.stringify(bad)} (lowercase letters, digits and dashes)`);
+    rec.tags = [...new Set(tags)]; await putDay(rec); return { ok: true, tags: rec.tags };
+  },
   async notes(a) {
     const rec = await mustDay(a), n = rec.notes ?? {};
     const one = (w) => ({ content: n[w] ?? null, starter: notesStarter(rec, w), path: w === "public" ? "notes (with the solution)" : "private notes" });

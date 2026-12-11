@@ -337,8 +337,9 @@ fn http(port: u16, method: &str, path: &str, host: &str, token: Option<&str>, bo
         body.len()
     )
     .unwrap();
-    let mut out = String::new();
-    s.read_to_string(&mut out).unwrap();
+    let mut raw = Vec::new();
+    s.read_to_end(&mut raw).unwrap();
+    let out = String::from_utf8_lossy(&raw).into_owned();
     let status = out.split(' ').nth(1).unwrap().parse().unwrap();
     (status, out.split_once("\r\n\r\n").map(|x| x.1.to_string()).unwrap_or_default())
 }
@@ -714,4 +715,41 @@ fn notes_live_beside_the_solution_and_agents_can_add_to_them() {
             .and(predicate::str::contains("parentheses past the end")),
     );
     assert!(std::fs::read_to_string(&public).unwrap().contains("## Pitfalls\n\n- parentheses past the end"));
+}
+
+#[test]
+fn techniques_are_detected_tagged_and_indexed() {
+    let ws = workspace();
+    let d = ws.path();
+    aocsql(d)
+        .args(["tag", "simulation", "My-Trick", "-d", "2015/1"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("tags [simulation, my-trick]").and(predicate::str::contains("recursive-cte")));
+    assert!(
+        std::fs::read_to_string(d.join("solutions/2015/01/day.toml"))
+            .unwrap()
+            .contains(r#"tags = ["simulation", "my-trick"]"#)
+    );
+    aocsql(d).args(["tag", "bad tag", "-d", "2015/1"]).assert().failure().stderr(predicate::str::contains("not a tag"));
+    aocsql(d).args(["tag", "my-trick", "--remove", "-d", "2015/1"]).assert().success();
+    aocsql(d)
+        .args(["techniques"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Recursive CTE").and(predicate::str::contains("2015/01*")));
+    aocsql(d).args(["techniques", "--write"]).assert().success();
+    let md = std::fs::read_to_string(d.join("TECHNIQUES.md")).unwrap();
+    assert!(md.contains("| **Recursive CTE** |") && md.contains("| **Simulation** |"), "{md}");
+
+    let srv = ui_server(d);
+    let host = format!("127.0.0.1:{}", srv.1);
+    let (_, page) = http(srv.1, "GET", "/", &host, None, "");
+    let token = page.split("const TOKEN = \"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let call = |path: &str, body: &str| http(srv.1, "POST", path, &host, Some(&token), body).1;
+    let t = call("/api/techniques", r#"{"year":2015,"day":1}"#);
+    assert!(t.contains(r#""day":{"detected":["recursive-cte"],"tags":["simulation"]}"#), "{t}");
+    let r = call("/api/day/tags", r#"{"year":2015,"day":1,"tags":["simulation","bfs"]}"#);
+    assert!(r.contains(r#""tags":["simulation","bfs"]"#), "{r}");
+    assert!(call("/api/day/tags", r#"{"year":2015,"day":1,"tags":["<x>"]}"#).contains("not a tag"));
 }

@@ -11,7 +11,7 @@
 
 use aocsql_sql::cte::{STEP_ALL, WithQuery};
 use aocsql_sql::sql::{error_line, split_statements};
-use aocsql_sql::{QueryResult, viz};
+use aocsql_sql::{QueryResult, techniques, viz};
 use serde_json::{Value, json};
 
 /// # Safety
@@ -78,6 +78,7 @@ fn lines(g: &viz::Grid) -> Value {
 ///   iteration at a time, or `{error}`
 /// * `grid {result}` → the result drawn as a grid (lines), or `null`
 /// * `frame {base, sample}` → iteration `sample` drawn over a blank copy of `base`
+/// * `techniques {src}` → technique ids detected in the SQL; `catalog` → every technique
 pub fn handle(v: &Value) -> Value {
     match s(v, "op") {
         "split" => json!(
@@ -134,6 +135,13 @@ pub fn handle(v: &Value) -> Value {
                 "using_key": plan.using_key,
             })
         }
+        "techniques" => json!(techniques::detect(s(v, "src"))),
+        "catalog" => json!(
+            techniques::CATALOG
+                .iter()
+                .map(|t| json!({"id": t.id, "title": t.title, "about": t.about, "detected": t.detected}))
+                .collect::<Vec<_>>()
+        ),
         "grid" => viz::as_grid(&result(&v["result"])).map(|g| lines(&g)).unwrap_or(Value::Null),
         "frame" => {
             let Some(g) = viz::as_grid(&result(&v["sample"])) else { return Value::Null };
@@ -182,6 +190,8 @@ mod tests {
         let f = handle(&json!({"op": "frame", "base": base, "sample": sample}));
         assert_eq!(f.as_array().unwrap().len(), 2);
         assert_eq!(handle(&json!({"op": "nope"}))["error"], json!("unknown op \"nope\""));
+        assert_eq!(handle(&json!({"op": "techniques", "src": "SELECT sum(x) OVER () FROM t"})), json!(["window"]));
+        assert!(handle(&json!({"op": "catalog"})).as_array().unwrap().len() > 20);
     }
 
     #[test]

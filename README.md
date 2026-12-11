@@ -44,6 +44,12 @@ happens in the page, and works offline except where it talks to adventofcode.com
   (`solutions/<y>/<dd>/notes.md`) and are committed with it; private ones sit beside your
   input for anything that quotes the puzzle. Write or preview, saved as you type
   (`aocsql notes` in the terminal; AI agents add to them through the MCP server).
+* **Techniques:** each day shows the SQL techniques its solution uses: detected from the SQL
+  (recursive CTEs, window functions, `USING KEY`, regex, lambdas, the grid helpers, …) plus the
+  algorithms you tag (BFS, shortest paths, dynamic programming, cycle detection, …). The
+  *Cookbook* lists every technique with the days that use it, your own SQL reference built
+  from solved puzzles (`aocsql techniques`, `aocsql techniques --write` for TECHNIQUES.md,
+  `aocsql tag bfs`).
 * **Tests:** each part's status at a glance: *solved* (with the answer AoC accepted), *wrong*,
   *not submitted*, or *not started* while the part is still the starter query. Below it,
   the examples: the one taken from the puzzle page and any you add (paste an input, give
@@ -146,6 +152,8 @@ aocsql init [DIR]                 new workspace
 aocsql new | fetch [Y D] [--wait] scaffold / download (waits for unlock with a countdown)
 aocsql run [Y D] [-p P] [-e ENGINE] [-x N | -i FILE] [--show] [--grid] [--explain]
 aocsql test [Y [D]] [-e ENGINE…] [--paranoid] [--changed [--staged]] [--bisect]
+aocsql techniques [--all] [--write]   SQL techniques and the days that use them (TECHNIQUES.md)
+aocsql tag TAG… [-d Y/D] [--remove]   tag a day with algorithms the SQL doesn't show
 aocsql notes [Y D] [--private] [--print] [--add TEXT [--section NAME]]   your learnings (Markdown)
 aocsql example list|add|set|rm [Y D] [-x N] [--part1 A] [--part2 A] [-f FILE]   your own test cases
 aocsql watch [Y D]                live loop

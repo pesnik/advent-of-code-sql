@@ -329,6 +329,23 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 .seg button { height: calc(var(--ctl-sm) - 4px); padding: 0 var(--s3); border: 0; border-radius: calc(var(--r2) - 2px); background: transparent; color: var(--dim); font-size: var(--fs-sm); }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--hover); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line2); }
+.techrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: var(--s2) 18px; border-bottom: 1px solid var(--line); flex: none; }
+.techrow > .lbl { font-size: var(--fs-xs); font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .6px; margin-right: var(--s1); }
+.tchip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 var(--s2); border-radius: 11px; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.tchip.t-det { background: var(--hover); color: var(--text); border-color: var(--line2); }
+.tchip.t-tag { background: var(--acc-soft); color: var(--acc); border-color: var(--acc-line); }
+.tchip button { border: 0; padding: 0 0 0 2px; background: none; color: inherit; opacity: .6; font-size: 13px; line-height: 1; }
+.tchip button:hover { opacity: 1; }
+.techrow .input.tag-in { flex: none; width: 132px; height: 22px; border-radius: 11px; padding: 0 var(--s2); font: var(--fs-xs) var(--sans); }
+.cookbook { display: grid; gap: var(--s3); max-height: min(62vh, 620px); overflow: auto; }
+.cookbook .te { display: grid; grid-template-columns: 1fr; gap: 4px; padding-bottom: var(--s3); border-bottom: 1px solid var(--line); }
+.cookbook .te:last-child, .cookbook .te:has(+ details) { border-bottom: 0; }
+.dlg-body .cookbook > details { margin: 0; }
+.cookbook .te b { font-weight: 600; }
+.cookbook .te small { color: var(--faint); font-size: var(--fs-xs); }
+.cookbook .days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.cookbook .days .btn { font-family: var(--mono); }
+.cookbook .stars { color: var(--warn); letter-spacing: -1px; }
 .notes-edit { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: none; padding: var(--s4) 18px 40vh; background: transparent; color: var(--text); font: var(--fs-md)/1.6 var(--mono); tab-size: 4; }
 .notes-edit::placeholder { color: var(--faint); }
 .md { flex: 1; min-height: 0; overflow: auto; padding: var(--s4) 18px 40px; max-width: 78ch; font-size: var(--fs-md); line-height: 1.65; color: var(--text); }
@@ -749,6 +766,7 @@ async function save(f = S.file) {
   await api("save", { year: S.day.year, day: S.day.day, name: S.names[f], content: S.bufs[f] ?? "" });
   S.saved[f] = S.bufs[f];
   renderFileTabs(); toast(`saved ${S.names[f]}`);
+  S.tech = null; if (S.view === "notes" && S.notes) renderNotes();
 }
 
 // ---------------------------------------------------------------- account
@@ -1090,6 +1108,7 @@ function renderNotes() {
     seg([["public", "Notes"], ["private", "Private"]], w, k => { S.notesWhich = k; LS.set("notesWhich", k); S.notesMode = null; renderNotes(); }),
     status, h("span", { class: "spacer" }),
     seg([["write", "Write"], ["preview", "Preview"]], S.notesMode, k => { S.notesMode = k; renderNotes(); })));
+  v.append(techRow());
   if (S.notesMode === "write") {
     const ta2 = h("textarea", { class: "notes-edit", spellcheck: "true", "aria-label": w === "public" ? "Notes" : "Private notes" });
     ta2.value = note.text;
@@ -1120,6 +1139,53 @@ async function saveNotes(w) {
   else { note.content = r.exists ? note.text : null; n.status[w] = r.exists ? `saved · ${note.path}` : `${note.path} · empty, so not kept`; }
   if (S.notesWhich === w && $("#notesStatus")) $("#notesStatus").textContent = n.status[w];
   $("#notesDot").style.display = (n.public.content ?? n.private.content) != null ? "inline-block" : "none";
+}
+
+// Techniques: detected in the day's SQL, plus tags for what the SQL doesn't show.
+S.tech = null;
+async function loadTechniques() {
+  const r = await api("techniques", S.day ? { year: S.day.year, day: S.day.day } : {});
+  if (r.ok) S.tech = { ...r, key: dayKey() };
+  return S.tech;
+}
+function techRow() {
+  const row = h("div", { class: "techrow" }, h("span", { class: "lbl" }, "Techniques"));
+  const T = S.tech?.key === dayKey() ? S.tech : null;
+  if (!T) { loadTechniques().then(() => { if (S.view === "notes" && S.notes) renderNotes(); }); return row; }
+  const name = id => T.catalog.find(c => c.id === id)?.title ?? id;
+  const setTags = async tags => {
+    const r = await api("day/tags", { year: S.day.year, day: S.day.day, tags });
+    if (!r.ok) return toast(r.error, 4000);
+    T.day.tags = r.tags; await loadTechniques(); renderNotes();
+  };
+  for (const id of T.day?.detected ?? []) row.append(h("span", { class: "tchip t-det", title: "Found in your SQL" }, name(id)));
+  for (const id of T.day?.tags ?? []) row.append(h("span", { class: "tchip t-tag", title: "Tagged in day.toml" }, name(id),
+    h("button", { "aria-label": `Remove ${name(id)}`, onclick: () => setTags(T.day.tags.filter(t => t !== id)) }, "×")));
+  if (!T.day?.detected.length && !T.day?.tags.length) row.append(h("span", { class: "hint" }, "none yet"));
+  const list = h("datalist", { id: "techList" }, T.catalog.filter(c => !c.detected && !T.day?.tags.includes(c.id)).map(c => h("option", { value: c.id }, c.title)));
+  const add = h("input", { class: "input tag-in", list: "techList", placeholder: "+ tag (bfs, dp…)", spellcheck: "false", "aria-label": "Add a technique tag",
+    onkeydown: e => {
+      if (e.key !== "Enter") return;
+      const v = e.target.value.trim().toLowerCase().replace(/\s+/g, "-");
+      const id = T.catalog.find(c => c.title.toLowerCase() === v.replace(/-/g, " "))?.id ?? v;
+      if (id && !T.day.tags.includes(id)) setTags([...T.day.tags, id]);
+    } });
+  row.append(add, list, h("span", { class: "spacer" }), h("button", { class: "btn sm ghost", onclick: openCookbook }, "Cookbook"));
+  return row;
+}
+async function openCookbook() {
+  const T = await loadTechniques(); if (!T) return;
+  const used = T.index.filter(e => e.days.length), unused = T.index.filter(e => !e.days.length);
+  const entry = e => h("div", { class: "te" },
+    h("div", {}, h("b", {}, e.title), e.about ? h("small", {}, " · " + e.about) : null),
+    e.days.length ? h("div", { class: "days" }, e.days.map(u => h("button", { class: "btn sm", title: (u.title || "") + (u.tagged && !u.detected ? " · tagged" : ""),
+      onclick: async () => { dlg.close(); await selectDay(u.year, u.day); setView("notes"); refreshNotes(); } },
+      `${u.year}/${String(u.day).padStart(2, "0")}`, u.stars ? h("span", { class: "stars" }, "★".repeat(u.stars)) : null))) : null);
+  dialog("SQL techniques", [
+    h("p", {}, used.length ? `${used.length} technique${used.length === 1 ? "" : "s"} across your solutions: found in the SQL, or tagged for what the SQL doesn't show.` : "Nothing yet: techniques are found as you write SQL, and you can tag algorithms (BFS, dynamic programming…) in the Notes tab."),
+    h("div", { class: "cookbook" }, used.map(entry),
+      unused.length ? h("details", {}, h("summary", {}, `Not used yet (${unused.length})`), h("div", { class: "cookbook", style: "margin-top:var(--s3)" }, unused.map(entry))) : null),
+  ]);
 }
 
 // Markdown → HTML for notes. Everything is escaped first; links only to http(s), # or

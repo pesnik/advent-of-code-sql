@@ -4,11 +4,13 @@
 //! * [`lexer`] — a forgiving SQL tokenizer (comments, strings, dollar quotes)
 //! * [`sql`]   — statement splitting, quoting, mapping engine errors to source lines
 //! * [`cte`]   — `WITH` analysis: per-CTE probes and recursive-CTE stepping plans
+//! * [`techniques`] — the techniques a solution uses, detected from its tokens
 //! * [`viz`]   — results that are grids, rendered as pictures
 
 pub mod cte;
 pub mod lexer;
 pub mod sql;
+pub mod techniques;
 pub mod viz;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

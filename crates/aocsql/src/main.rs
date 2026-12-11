@@ -312,6 +312,27 @@ enum Command {
         #[arg(short = 'n', long, default_value_t = 20)]
         limit: usize,
     },
+    /// SQL techniques and the days that use them (detected in the SQL, plus day.toml tags);
+    /// --write saves TECHNIQUES.md.
+    Techniques {
+        /// Write TECHNIQUES.md at the workspace root.
+        #[arg(long)]
+        write: bool,
+        /// Also list techniques no day uses yet.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Tag a day with techniques the SQL doesn't show by itself (bfs, dynamic-programming, …).
+    Tag {
+        /// Tags to add (or remove with --remove). `aocsql techniques --all` lists known ones.
+        #[arg(value_name = "TAG", required = true)]
+        tags: Vec<String>,
+        /// The day, as YEAR/DAY (default: from the current directory).
+        #[arg(short, long, value_name = "YEAR/DAY")]
+        day: Option<String>,
+        #[arg(long)]
+        remove: bool,
+    },
     /// Progress table (stars, engines, best times); --write updates README.md.
     Progress {
         #[arg(long)]
@@ -533,6 +554,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Matrix { day, engine } => cmd_solve::matrix(&ctx, &day, &engine),
         Command::Bench { day, part, engine, runs } => cmd_solve::bench(&ctx, &day, part, engine, runs),
         Command::History { sql, limit } => cmd_misc::history(&ctx, sql, limit),
+        Command::Techniques { write, all } => cmd_misc::techniques(&ctx, write, all),
+        Command::Tag { tags, day, remove } => {
+            cmd_misc::tag(&ctx, &DaySpec { spec: day.into_iter().collect() }, &tags, remove)
+        }
         Command::Progress { write } => cmd_misc::progress(&ctx, write),
         Command::Ledger => cmd_misc::ledger(&ctx),
         Command::Hooks { action: HooksAction::Install { force } } => cmd_misc::hooks_install(&ctx, force),

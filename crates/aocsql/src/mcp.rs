@@ -10,7 +10,7 @@ use anyhow::{Context, Result, anyhow};
 use aocsql_core::meta::DayInfo;
 use aocsql_core::runner::{self, InputSel, RunOptions, Solution};
 use aocsql_core::sql::split_statements;
-use aocsql_core::{DayId, engine, notes, viz};
+use aocsql_core::{DayId, cookbook, engine, notes, viz};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
@@ -113,6 +113,10 @@ fn tools() -> Value {
         tool("aoc_notes_write", "Add to a day's notes, under a `## section` (e.g. Idea, SQL techniques, Pitfalls, Performance; created if missing), or replace the whole note. Public notes are committed and published: never put puzzle text or the input in them (Advent of Code asks that they not be shared); use private=true for anything that quotes the puzzle. Ask the user before writing.",
              json!({"text": {"type": "string"}, "section": {"type": "string"}, "private": {"type": "boolean"}, "replace": {"type": "boolean"}}),
              &["year", "day", "text"]),
+        {"name": "aoc_techniques", "description": "The SQL techniques cookbook: every technique (recursive CTEs, window functions, BFS, dynamic programming, …) and the days that use it, detected in the SQL or tagged in day.toml. With year and day, what that day uses.",
+         "inputSchema": {"type": "object", "properties": {"year": {"type": "integer"}, "day": {"type": "integer"}}}},
+        tool("aoc_tag_day", "Tag a day with techniques its SQL doesn't show by itself (e.g. bfs, shortest-path, dynamic-programming, cycle-detection; aoc_techniques lists them). Ask the user first.",
+             json!({"tags": {"type": "array", "items": {"type": "string"}}, "remove": {"type": "boolean"}}), &["year", "day", "tags"]),
         {"name": "aoc_doctor", "description": "Pinned engine versions and environment.", "inputSchema": {"type": "object", "properties": {}}}
     ])
 }
@@ -149,6 +153,35 @@ fn call(ctx: &Ctx, name: &str, args: &Value) -> Result<String> {
                 })
                 .collect();
             Ok(serde_json::to_string_pretty(&days)?)
+        }
+        "aoc_techniques" => {
+            if let Ok(day) = get_day(args) {
+                let t = cookbook::of_day(&ctx.ws, day);
+                return Ok(serde_json::to_string_pretty(
+                    &json!({"day": day.to_string(), "detected": t.detected, "tags": t.tags}),
+                )?);
+            }
+            let idx: Vec<Value> = cookbook::index(&ctx.ws)
+                .into_iter()
+                .map(|e| json!({"id": e.id, "title": e.title, "about": e.about, "how": if e.detected { "detected" } else { "tag" },
+                                "days": e.days.iter().map(|u| u.day.to_string()).collect::<Vec<_>>()}))
+                .collect();
+            Ok(serde_json::to_string_pretty(&idx)?)
+        }
+        "aoc_tag_day" => {
+            let day = get_day(args)?;
+            let mut tags = DayInfo::load(&ctx.ws.day_dir(day).join("day.toml"))?.tags;
+            let remove = args["remove"].as_bool().unwrap_or(false);
+            for t in args["tags"].as_array().context("missing tags")?.iter().filter_map(|v| v.as_str()) {
+                let t = t.trim().to_ascii_lowercase();
+                if remove {
+                    tags.retain(|x| *x != t);
+                } else if !tags.contains(&t) {
+                    tags.push(t);
+                }
+            }
+            aocsql_core::scaffold::set_tags(&ctx.ws, day, &tags)?;
+            Ok(format!("{day} tags: [{}]", tags.join(", ")))
         }
         "aoc_notes_read" => {
             let day = get_day(args)?;

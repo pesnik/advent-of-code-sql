@@ -13,6 +13,7 @@
 //! * [`aoc`]       — adventofcode.com client (polite, cached, guarded)
 //! * [`browser`]   — sign in with the adventofcode.com session your browser already has
 //! * [`examples`]  — example inputs with expected answers (scraped or your own)
+//! * [`cookbook`]  — every SQL technique and the days that use it (detected + tagged)
 //! * [`notes`]     — per-day learnings in Markdown (public with the SQL, or private)
 //! * [`meta`]      — public `day.toml`, private `meta.toml`, the submission guard
 //! * [`history`]   — every run recorded in DuckDB, queryable with SQL
@@ -22,6 +23,7 @@
 pub mod aoc;
 #[cfg(feature = "browser-login")]
 pub mod browser;
+pub mod cookbook;
 pub mod engine;
 pub mod examples;
 pub mod export;
@@ -35,7 +37,7 @@ pub mod runner;
 pub mod scaffold;
 pub mod workspace;
 
-pub use aocsql_sql::{cte, lexer, sql, viz};
+pub use aocsql_sql::{cte, lexer, sql, techniques, viz};
 pub use workspace::{DayId, Workspace};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

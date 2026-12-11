@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use aocsql_core::engine::{self, PORTABLE_INPUT_DDL, input_script};
 use aocsql_core::meta::{DataMeta, DayInfo};
 use aocsql_core::runner::{InputSel, SqlFile};
-use aocsql_core::{DayId, aoc, examples, export as exp, git, notes};
+use aocsql_core::{DayId, aoc, cookbook, examples, export as exp, git, notes, scaffold, techniques};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -403,4 +403,68 @@ pub fn notes(
         None => println!("{}", dim("left empty, so no file was kept")),
     }
     Ok(if status.success() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+// ---------------------------------------------------------------------------
+
+pub fn techniques(ctx: &Ctx, write: bool, all: bool) -> Result<ExitCode> {
+    let idx = cookbook::index(&ctx.ws);
+    if write {
+        let path = ctx.ws.root.join("TECHNIQUES.md");
+        std::fs::write(&path, cookbook::markdown(&idx))?;
+        println!("{} {}", green("wrote"), path.strip_prefix(&ctx.ws.root).unwrap_or(&path).display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let width = idx.iter().map(|e| e.title.chars().count()).max().unwrap_or(10);
+    let mut unused = Vec::new();
+    for e in &idx {
+        if e.days.is_empty() {
+            unused.push(e);
+            continue;
+        }
+        let days: Vec<String> =
+            e.days.iter().map(|u| format!("{}{}", u.day, if u.tagged && !u.detected { "*" } else { "" })).collect();
+        println!("  {}  {}", bold(format!("{:<width$}", e.title)), days.join("  "));
+    }
+    if idx.iter().all(|e| e.days.is_empty()) {
+        println!(
+            "{}",
+            dim("no techniques yet: they're detected as you write SQL; tag algorithms with `aocsql tag bfs`")
+        );
+    } else {
+        println!("{}", dim("  * tagged in day.toml (not visible in the SQL)"));
+    }
+    if all && !unused.is_empty() {
+        println!("\n{}", bold("not used yet"));
+        for e in unused {
+            let how = if e.detected { "detected" } else { "tag" };
+            println!("  {:<22} {}  {}", e.id, dim(format!("{how:<8}")), e.about);
+        }
+    } else if !unused.is_empty() {
+        println!("{}", dim(format!("  {} more not used yet: `aocsql techniques --all`", unused.len())));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+pub fn tag(ctx: &Ctx, spec: &DaySpec, tags: &[String], remove: bool) -> Result<ExitCode> {
+    let day = resolve_day(&ctx.ws, spec)?;
+    let mut current = DayInfo::load(&ctx.ws.day_dir(day).join("day.toml"))?.tags;
+    for t in tags {
+        let t = t.trim().to_ascii_lowercase();
+        if remove {
+            current.retain(|x| *x != t);
+        } else if !current.contains(&t) {
+            if techniques::find(&t).is_none() {
+                println!("{}", yellow(format!("note: `{t}` isn't a known technique; it's kept as your own tag")));
+            }
+            current.push(t);
+        }
+    }
+    scaffold::set_tags(&ctx.ws, day, &current)?;
+    let detected = cookbook::of_day(&ctx.ws, day).detected;
+    println!("{} {day}: tags [{}]", green("✓"), current.join(", "));
+    if !detected.is_empty() {
+        println!("{}", dim(format!("  detected in the SQL: {}", detected.join(", "))));
+    }
+    Ok(ExitCode::SUCCESS)
 }

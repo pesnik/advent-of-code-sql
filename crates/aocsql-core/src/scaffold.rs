@@ -79,13 +79,27 @@ pub fn set_engines(ws: &Workspace, day: DayId, engines: &[String]) -> Result<()>
     {
         bail!("not an engine name: {bad:?}");
     }
+    set_list(ws, day, "engines", engines)
+}
+
+/// Set a day's `tags = [...]` in day.toml (see [`crate::techniques`]), keeping the rest.
+pub fn set_tags(ws: &Workspace, day: DayId, tags: &[String]) -> Result<()> {
+    if let Some(bad) = tags.iter().find(|t| !crate::techniques::valid_tag(t)) {
+        bail!("not a tag: {bad:?} (lowercase letters, digits and dashes, like `dynamic-programming`)");
+    }
+    set_list(ws, day, "tags", tags)
+}
+
+/// Replace a one-line `key = [...]` in day.toml, or add it; the file must still parse.
+fn set_list(ws: &Workspace, day: DayId, key: &str, values: &[String]) -> Result<()> {
     let path = ws.day_dir(day).join("day.toml");
     let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let line = format!("engines = {}", toml::Value::Array(engines.iter().cloned().map(toml::Value::String).collect()));
+    let line = format!("{key} = {}", toml::Value::Array(values.iter().cloned().map(toml::Value::String).collect()));
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    match lines.iter().position(|l| l.trim_start().starts_with("engines") && l.contains('=')) {
+    let is_key = |l: &str| l.split_once('=').is_some_and(|(k, _)| k.trim() == key);
+    match lines.iter().position(|l| is_key(l)) {
         Some(i) if lines[i].contains(']') => lines[i] = line,
-        Some(_) => bail!("{} spreads `engines` over several lines; edit it by hand", path.display()),
+        Some(_) => bail!("{} spreads `{key}` over several lines; edit it by hand", path.display()),
         None => lines.push(line),
     }
     let new = lines.join("\n") + "\n";
