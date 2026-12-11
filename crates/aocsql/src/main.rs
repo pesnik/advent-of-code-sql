@@ -149,6 +149,24 @@ enum Command {
         #[command(subcommand)]
         action: ExampleCmd,
     },
+    /// Your learnings for a day, in Markdown: opens $EDITOR on solutions/<y>/<dd>/notes.md
+    /// (committed with the solution), or the private one beside the input.
+    Notes {
+        #[command(flatten)]
+        day: DaySpec,
+        /// The private note (inputs/<y>/<dd>/notes.md), for anything that quotes the puzzle.
+        #[arg(long)]
+        private: bool,
+        /// Print the note instead of opening it.
+        #[arg(long, conflicts_with = "add")]
+        print: bool,
+        /// Add this text instead of opening the note (under --section, when given).
+        #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+        add: Option<String>,
+        /// The `## section` --add goes under, e.g. "SQL techniques" (created if missing).
+        #[arg(long, value_name = "NAME", requires = "add")]
+        section: Option<String>,
+    },
     /// Check solutions against examples and known answers (exit 1 on failure).
     Test {
         /// Nothing = all days; YEAR = one year; YEAR DAY = one day.
@@ -480,6 +498,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::New { day, wait, no_fetch } => cmd_aoc::new(&ctx, &day, wait, no_fetch),
         Command::Fetch { day, wait } => cmd_aoc::fetch(&ctx, &day, wait),
         Command::Example { action } => cmd_misc::example(&ctx, action),
+        Command::Notes { day, private, print, add, section } => {
+            cmd_misc::notes(&ctx, &day, private, print, add.as_deref(), section.as_deref())
+        }
         Command::Run { day, part, engine, input, show, grid, explain, threads } => {
             cmd_solve::run(&ctx, &day, part, engine, &input, cmd_solve::RunFlags { show, grid, explain, threads })
         }

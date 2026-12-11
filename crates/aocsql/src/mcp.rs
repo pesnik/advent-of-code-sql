@@ -10,7 +10,7 @@ use anyhow::{Context, Result, anyhow};
 use aocsql_core::meta::DayInfo;
 use aocsql_core::runner::{self, InputSel, RunOptions, Solution};
 use aocsql_core::sql::split_statements;
-use aocsql_core::{DayId, engine, viz};
+use aocsql_core::{DayId, engine, notes, viz};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
@@ -108,8 +108,17 @@ fn tools() -> Value {
              json!({"part": {"type": "integer"}, "cte": {"type": "string"}, "max_iter": {"type": "integer"}}), &["year", "day", "part", "cte"]),
         tool("aoc_query", "Run ad-hoc SQL against the day's input with the helper library loaded. Grids are rendered when the result has (r, c, ch) columns.",
              json!({"sql": {"type": "string"}, "limit": {"type": "integer"}}), &["year", "day", "sql"]),
+        tool("aoc_notes_read", "Read a day's notes: the public learnings committed with the solution (solutions/<y>/<dd>/notes.md) and the private ones beside the input.",
+             json!({}), &["year", "day"]),
+        tool("aoc_notes_write", "Add to a day's notes, under a `## section` (e.g. Idea, SQL techniques, Pitfalls, Performance; created if missing), or replace the whole note. Public notes are committed and published: never put puzzle text or the input in them (Advent of Code asks that they not be shared); use private=true for anything that quotes the puzzle. Ask the user before writing.",
+             json!({"text": {"type": "string"}, "section": {"type": "string"}, "private": {"type": "boolean"}, "replace": {"type": "boolean"}}),
+             &["year", "day", "text"]),
         {"name": "aoc_doctor", "description": "Pinned engine versions and environment.", "inputSchema": {"type": "object", "properties": {}}}
     ])
+}
+
+fn rel(ctx: &Ctx, p: &std::path::Path) -> String {
+    p.strip_prefix(&ctx.ws.root).unwrap_or(p).display().to_string()
 }
 
 fn get_day(args: &Value) -> Result<DayId> {
@@ -140,6 +149,32 @@ fn call(ctx: &Ctx, name: &str, args: &Value) -> Result<String> {
                 })
                 .collect();
             Ok(serde_json::to_string_pretty(&days)?)
+        }
+        "aoc_notes_read" => {
+            let day = get_day(args)?;
+            let get = |w| notes::read(&ctx.ws, day, w).unwrap_or_else(|| "(none yet)".into());
+            Ok(format!(
+                "=== public: {} ===\n{}\n=== private: {} ===\n{}",
+                rel(ctx, &notes::path(&ctx.ws, day, notes::Which::Public)),
+                get(notes::Which::Public),
+                rel(ctx, &notes::path(&ctx.ws, day, notes::Which::Private)),
+                get(notes::Which::Private)
+            ))
+        }
+        "aoc_notes_write" => {
+            let day = get_day(args)?;
+            let which =
+                if args["private"].as_bool().unwrap_or(false) { notes::Which::Private } else { notes::Which::Public };
+            let text = args["text"].as_str().context("missing text")?;
+            let saved = if args["replace"].as_bool().unwrap_or(false) {
+                notes::write(&ctx.ws, day, which, text)?
+            } else {
+                notes::append(&ctx.ws, day, which, args["section"].as_str(), text)?
+            };
+            Ok(match saved {
+                Some(p) => format!("saved {}", rel(ctx, &p)),
+                None => "the note is empty now, so its file was removed".into(),
+            })
         }
         "aoc_read_solution" => {
             let day = get_day(args)?;

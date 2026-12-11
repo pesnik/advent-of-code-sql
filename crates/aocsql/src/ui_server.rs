@@ -16,7 +16,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use aocsql_core::engine::{self, QueryResult};
 use aocsql_core::meta::{DataMeta, DayInfo, sha256_hex};
 use aocsql_core::runner::{self, InputSel, RunOptions, Solution};
-use aocsql_core::{DayId, examples, scaffold, viz};
+use aocsql_core::{DayId, examples, notes, scaffold, viz};
 use serde_json::{Value, json};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -153,6 +153,8 @@ fn handle(ctx: &Ctx, mut req: Request, index: &str, token: &str, port: u16, chan
         "/api/steps" => steps(ctx, &args),
         "/api/test" => test(ctx, &args),
         "/api/prefs" => save_prefs(&args),
+        "/api/notes" => notes_get(ctx, &args),
+        "/api/notes/save" => notes_save(ctx, &args),
         "/api/examples" => examples_list(ctx, &args),
         "/api/example/save" => example_save(ctx, &args),
         "/api/example/delete" => example_delete(ctx, &args),
@@ -506,6 +508,24 @@ fn save_prefs(a: &Value) -> Result<Value> {
 
 fn day_id(a: &Value) -> Result<DayId> {
     DayId::new(a["year"].as_u64().context("year")? as u16, a["day"].as_u64().context("day")? as u8)
+}
+
+/// Both notes of a day (public with the SQL, private beside the input) and their starters.
+fn notes_get(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    let one = |w: notes::Which| {
+        let p = notes::path(&ctx.ws, d, w);
+        json!({"content": notes::read(&ctx.ws, d, w), "starter": notes::starter(&ctx.ws, d, w),
+               "path": p.strip_prefix(&ctx.ws.root).unwrap_or(&p).display().to_string()})
+    };
+    Ok(json!({"ok": true, "public": one(notes::Which::Public), "private": one(notes::Which::Private)}))
+}
+
+fn notes_save(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    let which = notes::Which::parse(a["which"].as_str().unwrap_or("public")).context("which: public or private")?;
+    let saved = notes::write(&ctx.ws, d, which, a["content"].as_str().context("content")?)?;
+    Ok(json!({"ok": true, "exists": saved.is_some()}))
 }
 
 fn examples_list(ctx: &Ctx, a: &Value) -> Result<Value> {

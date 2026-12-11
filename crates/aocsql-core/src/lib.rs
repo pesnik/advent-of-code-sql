@@ -13,6 +13,7 @@
 //! * [`aoc`]       — adventofcode.com client (polite, cached, guarded)
 //! * [`browser`]   — sign in with the adventofcode.com session your browser already has
 //! * [`examples`]  — example inputs with expected answers (scraped or your own)
+//! * [`notes`]     — per-day learnings in Markdown (public with the SQL, or private)
 //! * [`meta`]      — public `day.toml`, private `meta.toml`, the submission guard
 //! * [`history`]   — every run recorded in DuckDB, queryable with SQL
 //! * [`export`]    — standalone `.sql` and zero-install HTML (DuckDB-Wasm)
@@ -29,6 +30,7 @@ pub mod git;
 #[cfg(feature = "duckdb")]
 pub mod history;
 pub mod meta;
+pub mod notes;
 pub mod runner;
 pub mod scaffold;
 pub mod workspace;

@@ -656,3 +656,62 @@ fn starter_parts_are_not_started_and_examples_can_be_managed() {
     assert!(std::fs::read_to_string(xdg.path().join("aocsql/ui.json")).unwrap().contains("gruvbox"));
     assert!(call("/api/meta", "{}").contains(r#""theme":"gruvbox""#));
 }
+
+#[test]
+fn notes_live_beside_the_solution_and_agents_can_add_to_them() {
+    let ws = workspace();
+    let d = ws.path();
+    let public = d.join("solutions/2015/01/notes.md");
+    let private = d.join("inputs/2015/01/notes.md");
+
+    // CLI: add under a section; the template's other sections stay.
+    aocsql(d)
+        .args(["notes", "2015", "1", "--add", "- a running sum is a window function", "--section", "SQL techniques"])
+        .assert()
+        .success();
+    let t = std::fs::read_to_string(&public).unwrap();
+    assert!(t.starts_with("# 2015 day 1: Fixture\n"), "{t}");
+    assert!(t.contains("## SQL techniques\n\n- a running sum is a window function\n\n## Pitfalls"), "{t}");
+    aocsql(d)
+        .args(["notes", "2015", "1", "--print"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("window function"));
+    // An editor that changes nothing leaves no file behind.
+    aocsql(d).args(["notes", "2015", "1", "--private"]).env("EDITOR", "true").assert().success();
+    assert!(!private.exists());
+
+    // UI
+    let srv = ui_server(d);
+    let host = format!("127.0.0.1:{}", srv.1);
+    let (_, page) = http(srv.1, "GET", "/", &host, None, "");
+    let token = page.split("const TOKEN = \"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let call = |path: &str, body: &str| http(srv.1, "POST", path, &host, Some(&token), body).1;
+    let n = call("/api/notes", r#"{"year":2015,"day":1}"#);
+    assert!(n.contains("window function") && n.contains(r#""path":"inputs/2015/01/notes.md""#), "{n}");
+    let r = call("/api/notes/save", r#"{"year":2015,"day":1,"which":"private","content":"quotes the puzzle"}"#);
+    assert!(r.contains(r#""exists":true"#), "{r}");
+    assert_eq!(std::fs::read_to_string(&private).unwrap(), "quotes the puzzle\n");
+    assert!(
+        call("/api/notes/save", r#"{"year":2015,"day":1,"which":"elsewhere","content":"x"}"#)
+            .contains("public or private")
+    );
+    call("/api/notes/save", r#"{"year":2015,"day":1,"which":"private","content":""}"#);
+    assert!(!private.exists());
+    drop(srv);
+
+    // MCP
+    let input = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"aoc_notes_write","arguments":{"year":2015,"day":1,"section":"Pitfalls","text":"- parentheses past the end"}}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"aoc_notes_read","arguments":{"year":2015,"day":1}}}"#,
+        "\n"
+    );
+    aocsql(d).arg("mcp").write_stdin(input).assert().success().stdout(
+        predicate::str::contains("saved solutions/2015/01/notes.md")
+            .and(predicate::str::contains("parentheses past the end")),
+    );
+    assert!(std::fs::read_to_string(&public).unwrap().contains("## Pitfalls\n\n- parentheses past the end"));
+}

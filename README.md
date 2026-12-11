@@ -39,6 +39,11 @@ happens in the page, and works offline except where it talks to adventofcode.com
   Arm the next day and it starts by itself at unlock while the page is open. Events have
   12 days from 2025 on, 25 before.
 * **Puzzle:** your copy of the puzzle text, in the current theme. Part 2 appears after part 1.
+* **Notes:** what you learned, per day, in Markdown: the trick, the SQL that did the work, what
+  tripped you up, what made it fast. Public notes live beside the SQL
+  (`solutions/<y>/<dd>/notes.md`) and are committed with it; private ones sit beside your
+  input for anything that quotes the puzzle. Write or preview, saved as you type
+  (`aocsql notes` in the terminal; AI agents add to them through the MCP server).
 * **Tests:** each part's status at a glance: *solved* (with the answer AoC accepted), *wrong*,
   *not submitted*, or *not started* while the part is still the starter query. Below it,
   the examples: the one taken from the puzzle page and any you add (paste an input, give
@@ -141,6 +146,7 @@ aocsql init [DIR]                 new workspace
 aocsql new | fetch [Y D] [--wait] scaffold / download (waits for unlock with a countdown)
 aocsql run [Y D] [-p P] [-e ENGINE] [-x N | -i FILE] [--show] [--grid] [--explain]
 aocsql test [Y [D]] [-e ENGINE…] [--paranoid] [--changed [--staged]] [--bisect]
+aocsql notes [Y D] [--private] [--print] [--add TEXT [--section NAME]]   your learnings (Markdown)
 aocsql example list|add|set|rm [Y D] [-x N] [--part1 A] [--part2 A] [-f FILE]   your own test cases
 aocsql watch [Y D]                live loop
 aocsql inspect [Y D] [-p P] [--steps CTE] [--grid] [--animate]
@@ -189,10 +195,10 @@ Aocsql-Sql-Sha256: 5a4a139e6f94d462
 ## Layout
 
 ```text
-solutions/<year>/<dd>/   day.toml · setup.sql · part1.sql · part2.sql   (public)
-inputs/<year>/<dd>/      input.txt · examples/ · meta.toml · puzzle.html (private, gitignored)
+solutions/<year>/<dd>/   day.toml · setup.sql · part1.sql · part2.sql · notes.md   (public)
+inputs/<year>/<dd>/      input.txt · examples/ · meta.toml · puzzle.html · notes.md (private, gitignored)
 lib/<engine>/            helper macros/views loaded before every run
-templates/               scaffolding templates (part.sql, day.toml)
+templates/               scaffolding templates (part.sql, day.toml, notes.md)
 crates/aocsql-core/      engine-agnostic library: engines, runner, inspector, stepper, git, AoC client
 crates/aocsql/           CLI, REPL, MCP server, web UI (ui/index.html, embedded)
 docs/                    ARCHITECTURE.md · ROADMAP.md

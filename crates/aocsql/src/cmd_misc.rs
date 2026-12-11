@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use aocsql_core::engine::{self, PORTABLE_INPUT_DDL, input_script};
 use aocsql_core::meta::{DataMeta, DayInfo};
 use aocsql_core::runner::{InputSel, SqlFile};
-use aocsql_core::{DayId, aoc, examples, export as exp, git};
+use aocsql_core::{DayId, aoc, examples, export as exp, git, notes};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -348,4 +348,59 @@ pub fn example(ctx: &Ctx, action: ExampleCmd) -> Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+// ---------------------------------------------------------------------------
+
+pub fn notes(
+    ctx: &Ctx,
+    spec: &DaySpec,
+    private: bool,
+    print: bool,
+    add: Option<&str>,
+    section: Option<&str>,
+) -> Result<ExitCode> {
+    let day = resolve_day(&ctx.ws, spec)?;
+    let which = if private { notes::Which::Private } else { notes::Which::Public };
+    let path = notes::path(&ctx.ws, day, which);
+    let shown = path.strip_prefix(&ctx.ws.root).unwrap_or(&path).display().to_string();
+    if let Some(text) = add {
+        match notes::append(&ctx.ws, day, which, section, text)? {
+            Some(_) => println!("{} added to {shown}", green("✓")),
+            None => println!("{}", dim("nothing to add")),
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if print {
+        match notes::read(&ctx.ws, day, which) {
+            Some(t) => print!("{t}"),
+            None => {
+                println!("{}", dim(format!("no notes yet for {day}: `aocsql notes {} {}` to start", day.year, day.day)))
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    // Edit: a new note starts from the template and is only kept if you wrote something.
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, notes::starter(&ctx.ws, day, which))?;
+    }
+    let editor = std::env::var("VISUAL")
+        .or_else(|_| std::env::var("EDITOR"))
+        .unwrap_or_else(|_| if cfg!(windows) { "notepad".into() } else { "vi".into() });
+    let mut parts = editor.split_whitespace();
+    let program = parts.next().context("$EDITOR is empty")?;
+    let status = Command::new(program)
+        .args(parts)
+        .arg(&path)
+        .status()
+        .with_context(|| format!("starting {editor} (set $EDITOR)"))?;
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    match notes::write(&ctx.ws, day, which, &text)? {
+        Some(_) => println!("{} {shown}", green("saved")),
+        None => println!("{}", dim("left empty, so no file was kept")),
+    }
+    Ok(if status.success() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

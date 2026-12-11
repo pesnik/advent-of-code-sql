@@ -17,6 +17,7 @@ pub const WORKSPACE_FILES: &[(&str, &str)] = &[
     ("lib/sqlite/00_core.sql", include_str!("../assets/lib/sqlite/00_core.sql")),
     ("templates/part.sql", include_str!("../assets/templates/part.sql")),
     ("templates/day.toml", include_str!("../assets/templates/day.toml")),
+    ("templates/notes.md", include_str!("../assets/templates/notes.md")),
 ];
 
 const PART_TEMPLATE: &str = include_str!("../assets/templates/part.sql");

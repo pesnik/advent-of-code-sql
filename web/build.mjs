@@ -24,7 +24,7 @@ await build({
   entryPoints: [at("web/src/main.js")],
   outfile: out + "aocsql-web.js",
   bundle: true, format: "esm", platform: "browser", target: "es2022", minify: true, sourcemap: true,
-  loader: { ".sql": "text" },
+  loader: { ".sql": "text", ".md": "text" },
   define: { __AOCSQL_VERSION__: JSON.stringify(version) },
   logLevel: "warning",
 });

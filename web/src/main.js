@@ -9,6 +9,7 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
 import LIB_SQL from "../../crates/aocsql-core/assets/lib/duckdb/00_core.sql";
 import PART_TEMPLATE from "../../crates/aocsql-core/assets/templates/part.sql";
+import NOTES_TEMPLATE from "../../crates/aocsql-core/assets/templates/notes.md";
 
 const VERSION = __AOCSQL_VERSION__;
 const here = (p) => new URL(p, import.meta.url).href;
@@ -133,6 +134,10 @@ const unlockAt = (y, d) => Date.UTC(y, 11, d, 5);
 const url = (y, d) => `https://adventofcode.com/${y}/day/${d}`;
 const render = (t, y, d, part, title) => t.replaceAll("{{year}}", y).replaceAll("{{day}}", d).replaceAll("{{day2}}", String(d).padStart(2, "0"))
   .replaceAll("{{part}}", part).replaceAll("{{title}}", title).replaceAll("{{url}}", url(y, d));
+// Like aocsql_core::notes::starter.
+const notesStarter = (rec, w) => w === "public"
+  ? NOTES_TEMPLATE.replaceAll("{{year}}", rec.year).replaceAll("{{day}}", rec.day).replaceAll("{{title}}", rec.title || "").replaceAll(": \n", "\n")
+  : `# ${rec.year}/${String(rec.day).padStart(2, "0")} private notes\n\nOnly in this browser.\n\n`;
 const norm = (s) => s.split("\n").map((l) => l.trimEnd()).join("\n").trim();
 const isStarter = (rec, part) => {
   const src = rec.files[`part${part}`];
@@ -365,6 +370,18 @@ const H = {
   async "day/engines"(a) {
     if (!(a.engines ?? []).includes("duckdb")) throw new Error("keep at least one engine");
     return { ok: true, engines: ["duckdb"] };
+  },
+  async notes(a) {
+    const rec = await mustDay(a), n = rec.notes ?? {};
+    const one = (w) => ({ content: n[w] ?? null, starter: notesStarter(rec, w), path: w === "public" ? "notes (with the solution)" : "private notes" });
+    return { ok: true, public: one("public"), private: one("private") };
+  },
+  async "notes/save"(a) {
+    const rec = await mustDay(a), w = a.which === "private" ? "private" : "public", text = String(a.content ?? "");
+    rec.notes ??= {};
+    const empty = !text.trim() || text.trim() === notesStarter(rec, w).trim();
+    if (empty) delete rec.notes[w]; else rec.notes[w] = text.endsWith("\n") ? text : text + "\n";
+    await putDay(rec); return { ok: true, exists: !empty };
   },
   // Browser-only: the input, a day's title, and answers checked on adventofcode.com.
   async "web/input"(a) {

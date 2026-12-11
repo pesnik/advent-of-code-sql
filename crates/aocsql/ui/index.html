@@ -320,6 +320,37 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 .exform textarea.input { max-width: none; height: auto; min-height: 120px; padding: var(--s2) 10px; resize: vertical; font: var(--fs-sm)/1.45 var(--mono); }
 .exform .acts { grid-column: 2; display: flex; gap: var(--s2); align-items: center; }
 .exform .error { grid-column: 2; margin: 0; }
+/* notes */
+#notesDot { background: var(--faint); }
+#view-notes:not([hidden]) { display: flex; flex-direction: column; padding: 0; }
+.notesbar { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) 18px; border-bottom: 1px solid var(--line); flex: none; min-height: 44px; }
+.notesbar .hint { font-size: var(--fs-xs); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line2); border-radius: var(--r2); background: var(--panel2); flex: none; }
+.seg button { height: calc(var(--ctl-sm) - 4px); padding: 0 var(--s3); border: 0; border-radius: calc(var(--r2) - 2px); background: transparent; color: var(--dim); font-size: var(--fs-sm); }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--hover); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line2); }
+.notes-edit { flex: 1; min-height: 0; width: 100%; resize: none; border: 0; outline: none; padding: var(--s4) 18px 40vh; background: transparent; color: var(--text); font: var(--fs-md)/1.6 var(--mono); tab-size: 4; }
+.notes-edit::placeholder { color: var(--faint); }
+.md { flex: 1; min-height: 0; overflow: auto; padding: var(--s4) 18px 40px; max-width: 78ch; font-size: var(--fs-md); line-height: 1.65; color: var(--text); }
+.md > :first-child { margin-top: 0; }
+.md h1, .md h2, .md h3, .md h4 { line-height: 1.3; margin: 1.4em 0 .5em; font-weight: 650; }
+.md h1 { font-size: var(--fs-xl); }
+.md h2 { font-size: var(--fs-lg); padding-bottom: var(--s1); border-bottom: 1px solid var(--line); }
+.md h3 { font-size: var(--fs-md); }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md table { margin: 0 0 var(--s3); }
+.md ul, .md ol { padding-left: 22px; }
+.md li + li { margin-top: 2px; }
+.md li.task { list-style: none; margin-left: -20px; }
+.md li.task input { margin: 0 var(--s2) 0 0; vertical-align: -1px; accent-color: var(--acc); }
+.md code { font: .92em var(--mono); background: var(--panel2); padding: 1px 5px; border-radius: var(--r1); color: var(--code); }
+.md pre { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r2); padding: var(--s3) var(--s4); overflow: auto; }
+.md pre code { background: none; padding: 0; font-size: var(--fs-sm); line-height: 1.5; }
+.md blockquote { border-left: 3px solid var(--line3); padding-left: var(--s3); color: var(--dim); }
+.md a { color: var(--acc); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: var(--s4) 0; }
+.md table { border-collapse: collapse; font: var(--fs-sm) var(--mono); width: auto; min-width: 0; }
+.md th, .md td { border: 1px solid var(--line); padding: 4px var(--s3); white-space: normal; }
+.md .empty { color: var(--faint); }
 .webinput { max-width: 860px; padding: var(--s4) 18px 40px; overflow: auto; }
 .webinput textarea.input { min-height: 260px; }
 .webinput > .hint { font-size: var(--fs-sm); margin: var(--s3) 0 0; }
@@ -532,6 +563,7 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
       <div class="tab" data-view="steps" data-cap="steps">Steps</div>
       <div class="tab" data-view="plan" data-cap="explain">Plan</div>
       <div class="tab" data-view="tests" data-cap="test">Tests <span class="badge" id="testBadge"></span></div>
+      <div class="tab" data-view="notes" data-cap="run">Notes <span class="dot" id="notesDot"></span></div>
     </div>
     <div class="pane" id="view-puzzle" hidden></div>
     <div class="pane" id="view-result"><p class="hint">Pick a day on the left. Edit SQL; results update as you type.</p></div>
@@ -539,6 +571,7 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
     <div class="pane" id="view-steps" hidden></div>
     <div class="pane" id="view-plan" hidden></div>
     <div class="pane" id="view-tests" hidden></div>
+    <div class="pane" id="view-notes" hidden></div>
   </section>
 </main>
 
@@ -1027,6 +1060,122 @@ async function renderWebInput(v) {
     h("p", { class: "hint" }, "Add the puzzle's example in Tests → Examples, so it's checked before your input.")));
 }
 
+// ---------------------------------------------------------------- notes
+// Your learnings per day, in Markdown: public (committed with the SQL) or private (beside
+// the input). Saved as you type; a note left as its starter text isn't kept.
+S.notes = null; S.notesWhich = LS.get("notesWhich", "public"); S.notesMode = null;
+let notesTimer;
+async function refreshNotes() {
+  const v = $("#view-notes"); if (!S.day) { v.innerHTML = ""; return; }
+  const key = dayKey();
+  if (S.notes?.key !== key) {
+    const r = await api("notes", { year: S.day.year, day: S.day.day });
+    if (key !== dayKey()) return;
+    if (!r.ok) { v.innerHTML = ""; v.append(h("div", { class: "error" }, r.error)); return; }
+    S.notes = { key, public: r.public, private: r.private, status: {} };
+    for (const w of ["public", "private"]) S.notes[w].text = S.notes[w].content ?? S.notes[w].starter;
+    S.notesMode = null;
+  }
+  renderNotes();
+}
+function renderNotes() {
+  const v = $("#view-notes"), n = S.notes, w = S.notesWhich, note = n[w];
+  const has = note.content != null;
+  S.notesMode ??= has ? "preview" : "write";
+  v.innerHTML = "";
+  const seg = (opts, cur, on) => h("div", { class: "seg", role: "tablist" }, opts.map(([k, label]) =>
+    h("button", { class: k === cur ? "on" : "", role: "tab", "aria-selected": String(k === cur), onclick: () => on(k) }, label)));
+  const status = h("span", { class: "hint", id: "notesStatus" }, n.status[w] || (has ? note.path : `${note.path} · not saved yet`));
+  v.append(h("div", { class: "notesbar" },
+    seg([["public", "Notes"], ["private", "Private"]], w, k => { S.notesWhich = k; LS.set("notesWhich", k); S.notesMode = null; renderNotes(); }),
+    status, h("span", { class: "spacer" }),
+    seg([["write", "Write"], ["preview", "Preview"]], S.notesMode, k => { S.notesMode = k; renderNotes(); })));
+  if (S.notesMode === "write") {
+    const ta2 = h("textarea", { class: "notes-edit", spellcheck: "true", "aria-label": w === "public" ? "Notes" : "Private notes" });
+    ta2.value = note.text;
+    ta2.addEventListener("input", () => {
+      note.text = ta2.value; n.status[w] = "editing…"; $("#notesStatus").textContent = n.status[w];
+      clearTimeout(notesTimer); notesTimer = setTimeout(() => saveNotes(w), 600);
+    });
+    ta2.addEventListener("keydown", e => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); e.stopPropagation(); clearTimeout(notesTimer); saveNotes(w); }
+      if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); document.execCommand("insertText", false, "  "); }
+    });
+    v.append(ta2); setTimeout(() => ta2.focus());
+  } else {
+    const md = h("div", { class: "md" });
+    if (has || note.text !== note.starter) md.innerHTML = markdown(note.text);
+    else md.append(h("p", { class: "empty" }, w === "public"
+      ? "No notes yet. Write what the trick was, which SQL did the work, and what tripped you up: they're committed with the solution."
+      : "Nothing private yet. Use this for anything that quotes the puzzle; it stays beside your input."));
+    v.append(md);
+  }
+  $("#notesDot").style.display = (n.public.content ?? n.private.content) != null ? "inline-block" : "none";
+}
+async function saveNotes(w) {
+  const n = S.notes; if (!n || !S.day) return;
+  const note = n[w];
+  const r = await api("notes/save", { year: S.day.year, day: S.day.day, which: w, content: note.text });
+  if (!r.ok) { n.status[w] = "not saved: " + r.error; }
+  else { note.content = r.exists ? note.text : null; n.status[w] = r.exists ? `saved · ${note.path}` : `${note.path} · empty, so not kept`; }
+  if (S.notesWhich === w && $("#notesStatus")) $("#notesStatus").textContent = n.status[w];
+  $("#notesDot").style.display = (n.public.content ?? n.private.content) != null ? "inline-block" : "none";
+}
+
+// Markdown → HTML for notes. Everything is escaped first; links only to http(s), # or
+// relative paths. Covers headings, lists and task lists, quotes, code, tables, rules.
+function markdown(src) {
+  const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const inline = t => {
+    const codes = [];
+    t = esc(t).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
+    t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) =>
+      /^(https?:\/\/|#|\.{0,2}\/|[\w-]+\.(md|sql|excalidraw)\b)/i.test(href) ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>` : m)
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^\w*])\*([^*\n]+)\*(?=[^\w*]|$)/g, "$1<em>$2</em>")
+      .replace(/(^|[^\w])_([^_\n]+)_(?=[^\w]|$)/g, "$1<em>$2</em>").replace(/~~([^~]+)~~/g, "<del>$1</del>");
+    return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[+i]}</code>`);
+  };
+  const lines = src.replace(/<!--[\s\S]*?-->/g, "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length;) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      const body = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i++]);
+      i++; out.push(`<pre><code>${esc(body.join("\n"))}</code></pre>`); continue;
+    }
+    let m;
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(l))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++; continue; }
+    if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(l)) { out.push("<hr>"); i++; continue; }
+    if (/^\s*>/.test(l)) {
+      const body = []; while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ""));
+      out.push(`<blockquote>${markdown(body.join("\n"))}</blockquote>`); continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(l) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || "")) {
+      const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => inline(c.trim()));
+      const head = cells(l); i += 2; const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
+      out.push(`<table><thead><tr>${head.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`);
+      continue;
+    }
+    if ((m = /^\s*([-*+]|\d+[.)])\s+/.exec(l))) {
+      const ordered = /\d/.test(m[1]), items = [];
+      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
+        let item = lines[i++].replace(/^\s*([-*+]|\d+[.)])\s+/, "");
+        while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) item += " " + lines[i++].trim();
+        const task = /^\[([ xX])\]\s+/.exec(item);
+        items.push(task ? `<li class="task"><input type="checkbox" disabled${task[1] !== " " ? " checked" : ""}>${inline(item.slice(task[0].length))}</li>` : `<li>${inline(item)}</li>`);
+      }
+      out.push(ordered ? `<ol>${items.join("")}</ol>` : `<ul>${items.join("")}</ul>`); continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    const para = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*```|\s*>|\s*([-*+]|\d+[.)])\s+)/.test(lines[i])) para.push(lines[i++]);
+    out.push(`<p>${inline(para.join("\n")).replace(/\n/g, " ")}</p>`);
+  }
+  return out.join("\n");
+}
+
 // ---------------------------------------------------------------- welcome
 function renderWelcome() {
   const v = $("#view-result"); v.innerHTML = "";
@@ -1069,6 +1218,7 @@ async function selectDay(year, day, keepBufs = false) {
   location.hash = `${year}/${day}`; LS.set("day", [year, day]);
   if (S.year !== year) { LS.set("year", year); await loadCalendar(year); }
   if (!keepBufs) { S.puzzle = null; if (S.view === "puzzle") refreshPuzzle(); }
+  if (S.notes?.key !== `${year}/${day}`) { S.notes = null; $("#notesDot").style.display = "none"; if (S.view === "notes") refreshNotes(); }
   $("#dayTitle").textContent = `${year} · Day ${day}${d.title ? " — " + d.title : ""}`;
   $("#puzzleLink").textContent = "puzzle ↗"; $("#puzzleLink").href = d.url;
   // inputs
@@ -1650,6 +1800,7 @@ $("#viewTabs").addEventListener("click", e => {
   if (t.dataset.view === "steps") refreshSteps();
   if (t.dataset.view === "plan") refreshPlan();
   if (t.dataset.view === "tests") refreshTests();
+  if (t.dataset.view === "notes") refreshNotes();
 });
 
 // ---------------------------------------------------------------- chrome
