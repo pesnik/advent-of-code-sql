@@ -1,4 +1,4 @@
-# aocsql workspace — https://github.com/rhasanm/advent-of-code-sql
+# aocsql workspace — https://github.com/pesnik/advent-of-code-sql
 # Every key is optional; these are the defaults.
 
 default_engine = "duckdb"      # duckdb | postgres | sqlite | any [engines.<name>]
@@ -10,15 +10,15 @@ templates_dir  = "templates"
 
 [aoc]
 # Sent in the User-Agent, as adventofcode.com asks automated tools to identify themselves.
-repo = "https://github.com/rhasanm/advent-of-code-sql"
+repo = "https://github.com/pesnik/advent-of-code-sql"
 
 [git]
 # On an accepted answer, commit the day's solution with provenance trailers
 # (engine + exact version, solve time, answer hash). Read them back: `aocsql ledger`.
-auto_commit = false
+auto_commit = true
 
 [ui]
-# Default theme of `aocsql ui` (the picker in its status bar overrides it per browser):
+# Default theme of `aocsql ui` (your pick in its status bar wins; it is saved in ~/.config/aocsql/ui.json):
 # auto | aocsql | 0x7a69 | papercolor-light | papercolor-dark | github-dark | gruvbox
 # | rosepine-dawn | catppuccin-frappe
 # theme = "auto"

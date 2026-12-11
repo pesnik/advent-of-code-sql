@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"
-repository = "https://github.com/rhasanm/advent-of-code-sql"
+repository = "https://github.com/pesnik/advent-of-code-sql"
 
 [workspace.dependencies]
 aocsql-core = { path = "crates/aocsql-core" }
@@ -25,3 +25,8 @@ strip = true
 # Engines are compiled C/C++; optimize them even in dev so `cargo run` timings are meaningful.
 [profile.dev.package."*"]
 opt-level = 3
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
