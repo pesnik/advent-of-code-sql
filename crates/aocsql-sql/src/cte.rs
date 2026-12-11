@@ -9,6 +9,10 @@
 use crate::lexer::{Kind, Token, ident_key, significant, tokenize};
 use crate::sql::quote_ident;
 
+/// The tables and views every aocsql run provides (input, and the helper library), as
+/// pipeline sources.
+pub const AOCSQL_RELATIONS: &[&str] = &["input", "input_raw", "grid", "dirs4", "dirs8", "block_lines", "blocks"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cte {
     /// Name as written (quotes preserved), e.g. `grid` or `"My Grid"`.
@@ -132,6 +136,44 @@ impl WithQuery {
         format!("{} {}\n{}", self.with_kw(), defs.join(",\n"), tail)
     }
 
+    /// The CTEs CTE `idx` reads (itself excluded: that's recursion), in definition order.
+    pub fn depends(&self, idx: usize) -> Vec<usize> {
+        let (a, b) = self.ctes[idx].body;
+        self.reads(a, b).into_iter().filter(|&k| k != idx).collect()
+    }
+
+    /// The CTEs the main query reads.
+    pub fn main_depends(&self) -> Vec<usize> {
+        self.reads(self.main_start, self.src.len())
+    }
+
+    /// Which of `relations` (e.g. `input`, `grid`) CTE `idx` reads, or the main query when
+    /// `idx` is `None`. A CTE of the same name shadows the relation.
+    pub fn reads_relations(&self, idx: Option<usize>, relations: &[&str]) -> Vec<String> {
+        let (a, b) = idx.map_or((self.main_start, self.src.len()), |i| self.ctes[i].body);
+        let mut out = Vec::new();
+        for key in self.idents(a, b) {
+            if relations.contains(&key.as_str()) && !self.ctes.iter().any(|c| c.key == key) && !out.contains(&key) {
+                out.push(key);
+            }
+        }
+        out
+    }
+
+    fn idents(&self, a: usize, b: usize) -> Vec<String> {
+        let text = &self.src[a..b];
+        let toks = tokenize(text);
+        (0..toks.len())
+            .filter(|&k| !is_qualified_member(&toks, k) && !is_call(&toks, k))
+            .filter_map(|k| ident_key(text, &toks[k]))
+            .collect()
+    }
+
+    fn reads(&self, a: usize, b: usize) -> Vec<usize> {
+        let keys = self.idents(a, b);
+        (0..self.ctes.len()).filter(|&k| keys.contains(&self.ctes[k].key)).collect()
+    }
+
     pub fn main_query(&self) -> &str {
         &self.src[self.main_start..]
     }
@@ -217,6 +259,11 @@ impl WithQuery {
 /// `t.col` — the `col` part shouldn't be treated as a table reference.
 fn is_qualified_member(tokens: &[Token], k: usize) -> bool {
     tokens[..k].iter().rev().find(|t| !t.is_trivia()).is_some_and(|t| t.is_punct('.'))
+}
+
+/// `name(` — a function call, not a relation.
+fn is_call(tokens: &[Token], k: usize) -> bool {
+    tokens[k + 1..].iter().find(|t| !t.is_trivia()).is_some_and(|t| t.is_punct('('))
 }
 
 fn matching_paren(tokens: &[Token], sig: &[usize], open: usize) -> Option<usize> {
@@ -344,6 +391,23 @@ mod tests {
         assert_eq!(w.ctes.len(), 1);
         let plan = w.step_plan(0).unwrap();
         assert!(plan.using_key && plan.distinct);
+    }
+
+    #[test]
+    fn dependencies_between_ctes_and_relations() {
+        let src = "WITH RECURSIVE parsed AS (SELECT lineno, ints(line) AS v FROM input),\n\
+                   walk(r, c) AS (SELECT r, c FROM grid WHERE ch = '0' UNION ALL SELECT w.r, w.c FROM walk w JOIN dirs4 d ON true),\n\
+                   total AS (SELECT count(*) AS n, max(p.lineno) FROM walk, parsed AS p)\n\
+                   SELECT n FROM total";
+        let wq = WithQuery::parse(src).unwrap();
+        assert_eq!(wq.depends(0), Vec::<usize>::new());
+        assert_eq!(wq.depends(1), Vec::<usize>::new(), "self-reference is recursion, not a dependency");
+        assert_eq!(wq.depends(2), [0, 1]);
+        assert_eq!(wq.main_depends(), [2]);
+        let rel = ["input", "grid", "dirs4", "ints"];
+        assert_eq!(wq.reads_relations(Some(0), &rel), ["input"], "ints(...) is a call");
+        assert_eq!(wq.reads_relations(Some(1), &rel), ["grid", "dirs4"]);
+        assert!(wq.reads_relations(None, &rel).is_empty());
     }
 
     #[test]

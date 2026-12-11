@@ -4,7 +4,7 @@
 // The page is the same index.html `aocsql ui` serves, switched to its in-page backend.
 
 import { build } from "esbuild";
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 
 const root = new URL("../", import.meta.url);
 const at = (p) => new URL(p, root).pathname;
@@ -34,6 +34,8 @@ for (const f of ["duckdb-mvp.wasm", "duckdb-eh.wasm", "duckdb-browser-mvp.worker
   await copyFile(dist + f, out + "duckdb/" + f);
 }
 await copyFile(wasm, out + "aocsql_web.wasm");
+// The Board (Excalidraw), built by web/board/build.mjs into the app's UI folder.
+await cp(at("crates/aocsql/ui/board"), out + "board", { recursive: true });
 
 // The page: `aocsql ui`'s, with its backend in the page and a strict content policy.
 // SQL can't reach the network: only this site and DuckDB's extension host are allowed.
@@ -43,7 +45,8 @@ const csp = [
   "worker-src 'self' blob:",
   "connect-src 'self' https://extensions.duckdb.org",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
   "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'none'",

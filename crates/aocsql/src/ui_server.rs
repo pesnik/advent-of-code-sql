@@ -16,7 +16,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use aocsql_core::engine::{self, QueryResult};
 use aocsql_core::meta::{DataMeta, DayInfo, sha256_hex};
 use aocsql_core::runner::{self, InputSel, RunOptions, Solution};
-use aocsql_core::{DayId, cookbook, examples, notes, scaffold, techniques, viz};
+use aocsql_core::{DayId, board, cookbook, examples, notes, scaffold, techniques, viz};
 use serde_json::{Value, json};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -109,8 +109,11 @@ fn handle(ctx: &Ctx, mut req: Request, index: &str, token: &str, port: u16, chan
             .with_chunked_threshold(usize::MAX)
             .with_header(header("Content-Type", "text/html; charset=utf-8"))
             .with_header(header("Cache-Control", "no-store"))
-            .with_header(header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src 'self' data:"));
+            .with_header(header("Content-Security-Policy", CSP));
         return req.respond(resp).map_err(Into::into);
+    }
+    if let Some(rel) = path.strip_prefix("/board/") {
+        return serve_board(req, rel);
     }
     if !path.starts_with("/api/") {
         return req.respond(Response::from_string("not found").with_status_code(404)).map_err(Into::into);
@@ -157,6 +160,8 @@ fn handle(ctx: &Ctx, mut req: Request, index: &str, token: &str, port: u16, chan
         "/api/prefs" => save_prefs(&args),
         "/api/techniques" => techniques_get(ctx, &args),
         "/api/day/tags" => day_tags(ctx, &args),
+        "/api/board" => board_get(ctx, &args),
+        "/api/board/save" => board_save(ctx, &args),
         "/api/notes" => notes_get(ctx, &args),
         "/api/notes/save" => notes_save(ctx, &args),
         "/api/examples" => examples_list(ctx, &args),
@@ -175,6 +180,38 @@ fn handle(ctx: &Ctx, mut req: Request, index: &str, token: &str, port: u16, chan
         eprintln!("{}", dim(format!("{path} {:.0?}", started.elapsed())));
     }
     req.respond(json_response(&value).with_status_code(status)).map_err(Into::into)
+}
+
+/// The page may load only its own files; Excalidraw (the Board) also needs image blobs, its
+/// fonts and a font-subsetting worker. Nothing may be sent anywhere else.
+const CSP: &str = "default-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
+worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
+/// The Board's files (Excalidraw, React, fonts), built by web/board/build.mjs and embedded.
+static BOARD: include_dir::Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/ui/board");
+
+/// Static and public (no token: module scripts can't send headers), but still only to this
+/// host, like everything else here.
+fn serve_board(req: Request, rel: &str) -> Result<()> {
+    let Some(file) = (!rel.contains("..")).then(|| BOARD.get_file(rel)).flatten() else {
+        return req.respond(Response::from_string("not found").with_status_code(404)).map_err(Into::into);
+    };
+    let kind = match rel.rsplit('.').next() {
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("woff2") => "font/woff2",
+        Some("json") => "application/json",
+        _ => "text/plain; charset=utf-8",
+    };
+    // Chunks and fonts have content hashes in their names; the entry files don't.
+    let cache =
+        if rel.starts_with("chunks/") || rel.ends_with(".woff2") { "max-age=31536000, immutable" } else { "no-cache" };
+    let resp = Response::from_data(file.contents())
+        .with_header(header("Content-Type", kind))
+        .with_header(header("Cache-Control", cache))
+        .with_header(header("X-Content-Type-Options", "nosniff"))
+        .with_chunked_threshold(usize::MAX);
+    req.respond(resp).map_err(Into::into)
 }
 
 fn json_response(value: &Value) -> Response<std::io::Cursor<Vec<u8>>> {
@@ -390,16 +427,30 @@ fn inspect(ctx: &Ctx, a: &Value) -> Result<Value> {
     let (mut p, last) = prepared_with_prefix(ctx, engine.as_ref(), &a)?;
     let sample = 200;
     let reports = runner::inspect(p.session.as_mut(), &last, sample)?;
+    // Edges for the pipeline graph: which CTEs (and which of input/grid/…) each one reads.
+    let wq = aocsql_core::cte::WithQuery::parse(&last);
+    let rels = aocsql_core::cte::AOCSQL_RELATIONS;
+    let names = |ix: Vec<usize>| -> Vec<String> {
+        ix.into_iter().filter_map(|k| wq.as_ref().map(|w| w.ctes[k].name.clone())).collect()
+    };
     let ctes: Vec<Value> = reports
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(i, r)| {
+            let (deps, reads) = match &wq {
+                Some(w) if i < w.ctes.len() => (names(w.depends(i)), w.reads_relations(Some(i), rels)),
+                _ => (Vec::new(), Vec::new()),
+            };
             json!({"name": r.name, "rows": r.rows, "ms": ms(r.cumulative), "recursive": r.recursive,
-                   "error": r.error, "sample": result_json(&r.sample, 50)})
+                   "error": r.error, "sample": result_json(&r.sample, 50), "deps": deps, "reads": reads})
         })
         .collect();
+    let main_deps = wq.as_ref().map(|w| names(w.main_depends())).unwrap_or_default();
     let t = Instant::now();
     let res = p.session.query(&last, 200)?;
-    Ok(json!({"ok": true, "ctes": ctes, "result": result_json(&res, 50), "result_ms": ms(t.elapsed())}))
+    Ok(
+        json!({"ok": true, "ctes": ctes, "main_deps": main_deps, "result": result_json(&res, 50), "result_ms": ms(t.elapsed())}),
+    )
 }
 
 fn steps(ctx: &Ctx, a: &Value) -> Result<Value> {
@@ -545,6 +596,19 @@ fn day_tags(ctx: &Ctx, a: &Value) -> Result<Value> {
         .collect();
     scaffold::set_tags(&ctx.ws, d, &tags)?;
     Ok(json!({"ok": true, "tags": tags}))
+}
+
+fn board_get(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    let p = board::path(&ctx.ws, d);
+    Ok(json!({"ok": true, "content": board::read(&ctx.ws, d),
+              "path": p.strip_prefix(&ctx.ws.root).unwrap_or(&p).display().to_string()}))
+}
+
+fn board_save(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    let exists = board::write(&ctx.ws, d, a["content"].as_str().context("content")?)?;
+    Ok(json!({"ok": true, "exists": exists}))
 }
 
 /// Both notes of a day (public with the SQL, private beside the input) and their starters.

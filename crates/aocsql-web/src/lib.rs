@@ -9,7 +9,7 @@
 //! A request is `{"op": ..., ...}`; see [`handle`] for the operations. The engine itself
 //! (DuckDB-Wasm) is driven from JavaScript; this crate decides *what* SQL to run.
 
-use aocsql_sql::cte::{STEP_ALL, WithQuery};
+use aocsql_sql::cte::{AOCSQL_RELATIONS, STEP_ALL, WithQuery};
 use aocsql_sql::sql::{error_line, split_statements};
 use aocsql_sql::{QueryResult, techniques, viz};
 use serde_json::{Value, json};
@@ -96,9 +96,14 @@ pub fn handle(v: &Value) -> Value {
             }
         }
         "with" => match WithQuery::parse(s(v, "sql")) {
-            Some(wq) => json!({"ctes": (0..wq.ctes.len())
-                .map(|i| json!({"name": wq.ctes[i].name, "recursive": wq.step_plan(i).is_some()}))
-                .collect::<Vec<_>>()}),
+            Some(wq) => {
+                let names = |ix: Vec<usize>| ix.into_iter().map(|k| wq.ctes[k].name.clone()).collect::<Vec<_>>();
+                json!({"ctes": (0..wq.ctes.len())
+                    .map(|i| json!({"name": wq.ctes[i].name, "recursive": wq.step_plan(i).is_some(),
+                                    "deps": names(wq.depends(i)), "reads": wq.reads_relations(Some(i), AOCSQL_RELATIONS)}))
+                    .collect::<Vec<_>>(),
+                    "main_deps": names(wq.main_depends())})
+            }
             None => Value::Null,
         },
         "probe" => match WithQuery::parse(s(v, "sql")) {
@@ -169,7 +174,9 @@ mod tests {
         assert_eq!(st.as_array().unwrap().len(), 2);
         let last = st[1]["text"].as_str().unwrap();
         let w = handle(&json!({"op": "with", "sql": last}));
-        assert_eq!(w["ctes"][0], json!({"name": "n", "recursive": true}));
+        assert_eq!(w["ctes"][0], json!({"name": "n", "recursive": true, "deps": [], "reads": []}));
+        assert_eq!(w["ctes"][1]["deps"], json!(["n"]));
+        assert_eq!(w["main_deps"], json!(["m"]));
         assert_eq!(w["ctes"][1]["recursive"], json!(false));
         let p = handle(&json!({"op": "probe", "sql": last, "index": 1, "tail": "SELECT count(*) FROM {cte}"}));
         assert!(

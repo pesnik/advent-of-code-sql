@@ -50,6 +50,12 @@ happens in the page, and works offline except where it talks to adventofcode.com
   *Cookbook* lists every technique with the days that use it, your own SQL reference built
   from solved puzzles (`aocsql techniques`, `aocsql techniques --write` for TECHNIQUES.md,
   `aocsql tag bfs`).
+* **Board:** a whiteboard per day ([Excalidraw](https://github.com/excalidraw/excalidraw), built in,
+  no CDN), saved as `solutions/<y>/<dd>/board.excalidraw`, which excalidraw.com and
+  [Quiet](https://github.com/s1dashu/quiet-md) also open. *Add pipeline* draws the part's CTEs
+  with their row counts and what reads what; *Add grid* drops the last grid result on it.
+* **On a phone:** the calendar slides in from ☰, and the editor and the output take turns
+  (SQL | Output); the browser edition works the same way.
 * **Tests:** each part's status at a glance: *solved* (with the answer AoC accepted), *wrong*,
   *not submitted*, or *not started* while the part is still the starter query. Below it,
   the examples: the one taken from the puzzle page and any you add (paste an input, give
@@ -203,7 +209,7 @@ Aocsql-Sql-Sha256: 5a4a139e6f94d462
 ## Layout
 
 ```text
-solutions/<year>/<dd>/   day.toml · setup.sql · part1.sql · part2.sql · notes.md   (public)
+solutions/<year>/<dd>/   day.toml · setup.sql · part1.sql · part2.sql · notes.md · board.excalidraw   (public)
 inputs/<year>/<dd>/      input.txt · examples/ · meta.toml · puzzle.html · notes.md (private, gitignored)
 lib/<engine>/            helper macros/views loaded before every run
 templates/               scaffolding templates (part.sql, day.toml, notes.md)
@@ -215,6 +221,8 @@ docs/                    ARCHITECTURE.md · ROADMAP.md
 Puzzle text and inputs belong to Advent of Code and [must not be redistributed](https://adventofcode.com/about). They stay in `inputs/`, which is gitignored. The tool's own tests use made-up puzzles.
 
 ## Releasing
+
+The Board's files (`crates/aocsql/ui/board/`) are built from `web/board/` and committed, so building aocsql never needs Node: after upgrading Excalidraw, run `npm --prefix web ci && node web/board/build.mjs`.
 
 The browser edition deploys to GitHub Pages from `main` (`.github/workflows/pages.yml`); build it locally with `just web` or `just web-serve`.
 

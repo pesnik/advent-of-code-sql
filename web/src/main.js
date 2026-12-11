@@ -295,11 +295,12 @@ const H = {
         catch (e) { error = e.message; }
         const cumulative = ms(t);
         if (!error) { try { smp = await p.sess.query((await core)({ op: "probe", sql: p.last, index: i, tail: `SELECT * FROM {cte} LIMIT ${sample}` }), sample); } catch { /* shown as empty */ } }
-        ctes.push({ name: w.ctes[i].name, rows, ms: cumulative, recursive: w.ctes[i].recursive, error, sample: await resultJson(smp, 50) });
+        ctes.push({ name: w.ctes[i].name, rows, ms: cumulative, recursive: w.ctes[i].recursive, error, sample: await resultJson(smp, 50),
+          deps: w.ctes[i].deps, reads: w.ctes[i].reads });
       }
       const t = performance.now();
       let res; try { res = await p.sess.query(p.last, 200); } catch (e) { throw await p.fail(e); }
-      return { ok: true, ctes, result: await resultJson(res, 50), result_ms: ms(t) };
+      return { ok: true, ctes, main_deps: w.main_deps, result: await resultJson(res, 50), result_ms: ms(t) };
     } catch (e) { return { ok: false, error: e.message }; } finally { await p.sess.close(); }
   },
   async steps(a) {
@@ -395,6 +396,16 @@ const H = {
     const bad = tags.find((t) => !/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(t));
     if (bad !== undefined) throw new Error(`not a tag: ${JSON.stringify(bad)} (lowercase letters, digits and dashes)`);
     rec.tags = [...new Set(tags)]; await putDay(rec); return { ok: true, tags: rec.tags };
+  },
+  async board(a) { const rec = await mustDay(a); return { ok: true, content: rec.board ?? null, path: "board (this day)" }; },
+  async "board/save"(a) {
+    const rec = await mustDay(a), json = String(a.content ?? "");
+    if (json.length > 25 * 1024 * 1024) throw new Error("the board is over 25 MB (pictures count)");
+    let scene; try { scene = JSON.parse(json); } catch { throw new Error("the board isn't valid JSON"); }
+    if (scene.type !== "excalidraw" || !Array.isArray(scene.elements)) throw new Error("not an Excalidraw scene");
+    const drawn = scene.elements.some((e) => e.isDeleted !== true);
+    if (drawn) rec.board = json; else delete rec.board;
+    await putDay(rec); return { ok: true, exists: drawn };
   },
   async notes(a) {
     const rec = await mustDay(a), n = rec.notes ?? {};

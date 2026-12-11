@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>aocsql</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314161b'/%3E%3Cpath d='M8 2l1.6 3.4 3.7.4-2.8 2.5.8 3.7L8 10.1 4.7 12l.8-3.7L2.7 5.8l3.7-.4z' fill='%234fd1a1'/%3E%3C/svg%3E">
 <script>
@@ -147,6 +147,9 @@ button { cursor: pointer; }
 /* No visible scrollbars: panels still scroll with the trackpad or wheel (Shift+wheel sideways). */
 * { scrollbar-width: none; }
 ::-webkit-scrollbar { display: none; }
+
+.mobile-only { display: none !important; }
+.scrim { display: none; }
 
 /* ============================================================== header
    Same columns as the body: the brand sits over the sidebar, the title over the editor. */
@@ -320,6 +323,11 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 .exform textarea.input { max-width: none; height: auto; min-height: 120px; padding: var(--s2) 10px; resize: vertical; font: var(--fs-sm)/1.45 var(--mono); }
 .exform .acts { grid-column: 2; display: flex; gap: var(--s2); align-items: center; }
 .exform .error { grid-column: 2; margin: 0; }
+/* board: Excalidraw, tinted with the theme's tokens */
+#view-board:not([hidden]) { display: flex; flex-direction: column; padding: 0; }
+.boardhost { flex: 1; min-height: 0; position: relative; }
+.boardhost .excalidraw, .boardhost .excalidraw.theme--dark { --color-primary: var(--acc); --color-primary-darker: var(--acc); --color-primary-darkest: var(--acc);
+  --color-primary-light: var(--acc-soft); --color-surface-primary-container: var(--acc-soft); --color-on-primary-container: var(--acc); --ui-font: var(--sans); }
 /* notes */
 #notesDot { background: var(--faint); }
 #view-notes:not([hidden]) { display: flex; flex-direction: column; padding: 0; }
@@ -524,10 +532,54 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
 .theme-pick select { appearance: none; -webkit-appearance: none; border: 0; outline: none; background: var(--chev) no-repeat right 0 center / 8px 5px; color: inherit; font: inherit; cursor: pointer; padding: 0 14px 0 0; }
 #toast { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); background: var(--panel2); color: var(--text); border: 1px solid var(--line2); padding: var(--s2) 14px; border-radius: var(--r2); font-size: var(--fs-sm); opacity: 0; transition: opacity .2s; pointer-events: none; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
 #toast.show { opacity: 1; }
+/* ============================================================== phones
+   One column: the calendar slides in from the left, the editor and the output take turns
+   (SQL | Output in the bottom bar), the header wraps onto two rows. */
+@media (max-width: 760px) {
+  .mobile-only { display: inline-flex !important; }
+  body { height: 100dvh; grid-template: auto minmax(0, 1fr) calc(48px + env(safe-area-inset-bottom)) / minmax(0, 1fr); grid-template-areas: "top" "main" "status"; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s1); }
+  header::before { content: ""; order: 4; flex-basis: 100%; height: 0; }
+  header .brand, header .vsep, header kbd { display: none; }
+  header .actions { display: contents; }
+  #navBtn { order: 0; }
+  header .title { order: 1; flex: 1 1 0; padding-left: 0; }
+  header .title h1 { font-size: var(--fs-md); }
+  #saveBtn { order: 2; }
+  #runBtn { order: 3; }
+  header .cluster { order: 5; flex: 1 1 auto; min-width: 0; }
+  header .cluster .field { flex: 1 1 0; min-width: 0; }
+  header .cluster select { min-width: 0; width: 100%; }
+  #live { order: 6; }
+  aside { position: fixed; z-index: 40; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); transform: translateX(-102%); transition: transform .22s ease; box-shadow: 0 0 48px rgba(0, 0, 0, .35); padding-top: env(safe-area-inset-top); }
+  body.nav-open aside { transform: none; }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 39; background: color-mix(in srgb, var(--bg) 60%, transparent); opacity: 0; pointer-events: none; transition: opacity .22s ease; }
+  body.nav-open .scrim { opacity: 1; pointer-events: auto; }
+  main { grid-template-columns: minmax(0, 1fr); }
+  main .divider { display: none; }
+  body[data-pane="code"] main > .col:last-child, body:not([data-pane="code"]) main > .col:first-child { display: none; }
+  .tabs { overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; }
+  footer { padding: 0 var(--s3) env(safe-area-inset-bottom); gap: var(--s3); }
+  footer #stEngine, footer #stFile, footer #keys { display: none; }
+  footer #stRun { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  footer .spacer { display: none; }
+  #paneSeg button { height: 30px; padding: 0 var(--s4); }
+  /* 16px text in fields keeps iOS from zooming in on focus. */
+  .code pre, .code textarea, .notes-edit, .input, select, textarea { font-size: 16px; }
+  .pane { padding: var(--s3) var(--s3) 40px; }
+  .notesbar, .techrow { padding-left: var(--s3); padding-right: var(--s3); }
+  dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 32px); overflow: auto; }
+  .dlg-body { padding: var(--s3) var(--s4) var(--s4); }
+  .cards { grid-template-columns: 1fr; }
+}
+
 </style>
 </head>
 <body>
 <header>
+  <button class="btn icon ghost mobile-only" id="navBtn" aria-label="Days" aria-expanded="false"><svg viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg></button>
   <div class="brand">
     <svg viewBox="0 0 16 16"><path d="M8 1.5l1.8 3.7 4.1.5-3 2.8.8 4.1L8 10.6l-3.7 2 .8-4.1-3-2.8 4.1-.5z" fill="currentColor"/></svg>
     aocsql <small id="ver"></small>
@@ -553,6 +605,7 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
   <div class="days" id="days"></div>
   <div class="side-foot" id="account"></div>
 </aside>
+<div class="scrim" id="scrim"></div>
 <dialog id="dlg"></dialog>
 
 <main id="main">
@@ -581,6 +634,7 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
       <div class="tab" data-view="plan" data-cap="explain">Plan</div>
       <div class="tab" data-view="tests" data-cap="test">Tests <span class="badge" id="testBadge"></span></div>
       <div class="tab" data-view="notes" data-cap="run">Notes <span class="dot" id="notesDot"></span></div>
+      <div class="tab" data-view="board" data-cap="run">Board</div>
     </div>
     <div class="pane" id="view-puzzle" hidden></div>
     <div class="pane" id="view-result"><p class="hint">Pick a day on the left. Edit SQL; results update as you type.</p></div>
@@ -589,10 +643,12 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
     <div class="pane" id="view-plan" hidden></div>
     <div class="pane" id="view-tests" hidden></div>
     <div class="pane" id="view-notes" hidden></div>
+    <div class="pane" id="view-board" hidden></div>
   </section>
 </main>
 
 <footer>
+  <div class="seg mobile-only" id="paneSeg" role="tablist"><button data-pane="code" role="tab">SQL</button><button data-pane="out" role="tab">Output</button></div>
   <span id="stEngine"></span><span id="stFile"></span><span id="stRun"></span>
   <span class="spacer"></span>
   <span id="keys"></span>
@@ -1078,6 +1134,88 @@ async function renderWebInput(v) {
     h("p", { class: "hint" }, "Add the puzzle's example in Tests → Examples, so it's checked before your input.")));
 }
 
+// ---------------------------------------------------------------- board
+// A whiteboard per day (Excalidraw), saved as solutions/<y>/<dd>/board.excalidraw. Loaded on
+// first use; "Add pipeline" and "Add grid" draw from aocsql's own results.
+S.board = null;
+let boardTimer;
+const boardTheme = () => getComputedStyle(document.documentElement).colorScheme.includes("dark") ? "dark" : "light";
+async function refreshBoard() {
+  const v = $("#view-board"); if (!S.day) { v.innerHTML = ""; return; }
+  const key = dayKey();
+  if (S.board?.key === key || S.boardLoading === key) return;
+  S.boardLoading = key;
+  if (S.board) { await flushBoard(); S.board.b.unmount(); S.board = null; }
+  v.innerHTML = "";
+  const status = h("span", { class: "hint", id: "boardStatus" }, "Loading the board…");
+  const host = h("div", { class: "boardhost" });
+  v.append(h("div", { class: "notesbar" }, status, h("span", { class: "spacer" }),
+    h("button", { class: "btn sm", onclick: addPipeline, title: "Draw this part's CTEs, with row counts and what reads what" }, "Add pipeline"),
+    h("button", { class: "btn sm", onclick: addGrid, title: "Put the last result's grid on the board" }, "Add grid")), host);
+  if (!document.querySelector("link[data-board]")) document.head.append(h("link", { rel: "stylesheet", href: "board/board.css", "data-board": "" }));
+  let mod, r;
+  try { [mod, r] = await Promise.all([import("./board/board.js"), api("board", { year: S.day.year, day: S.day.day })]); }
+  catch (e) { status.textContent = "The board didn't load: " + e; S.boardLoading = null; return; }
+  S.boardLoading = null;
+  if (key !== dayKey()) return;
+  let scene = null;
+  try { scene = r.content ? JSON.parse(r.content) : null; } catch { status.textContent = `${r.path} isn't valid JSON; drawing here would replace it.`; }
+  const b = mod.mount(host, { scene, theme: boardTheme(), onChange: () => { $("#boardStatus").textContent = "editing…"; clearTimeout(boardTimer); boardTimer = setTimeout(saveBoard, 800); } });
+  S.board = { key, b, path: r.path, year: S.day.year, day: S.day.day };
+  await b.ready;
+  status.textContent = r.content ? r.path : `${r.path} · draws here are saved for this day`;
+}
+async function saveBoard() {
+  const B = S.board; if (!B) return;
+  clearTimeout(boardTimer); boardTimer = null;
+  const r = await api("board/save", { year: B.year, day: B.day, content: B.b.json() });
+  const st = $("#boardStatus"); if (!st || S.board !== B) return;
+  st.textContent = !r.ok ? "not saved: " + r.error : r.exists ? `saved · ${B.path}` : `${B.path} · empty, so not kept`;
+}
+async function flushBoard() { if (boardTimer) await saveBoard(); }
+
+// The part's CTEs as boxes, left to right by what they read; recursive ones in yellow,
+// the tables every run has (input, grid, …) in blue, the answer in green.
+async function addPipeline() {
+  if (!S.board) return;
+  const st = $("#boardStatus"); st.textContent = "running the pipeline…";
+  const r = await api("inspect", reqBase());
+  if (!r.ok) { st.textContent = r.error; return; }
+  const depth = {}, node = n => "n_" + n.replace(/[^\w]/g, "_");
+  const sources = [...new Set(r.ctes.flatMap(c => c.reads ?? []))];
+  for (const s2 of sources) depth["src:" + s2] = 0;
+  for (const c of r.ctes) depth[c.name] = 1 + Math.max(-1, ...(c.reads ?? []).map(() => 0), ...(c.deps ?? []).map(d => depth[d] ?? 0));
+  const answerDepth = 1 + Math.max(0, ...(r.main_deps ?? []).map(d => depth[d] ?? 0));
+  const cols = {};
+  const place = (id, d) => { const y = (cols[d] = (cols[d] ?? -1) + 1); return { x: d * 270, y: 70 + y * 110 }; };
+  const box = (id, d, text, bg) => ({ type: "rectangle", id, ...place(id, d), width: 210, height: 70, backgroundColor: bg, fillStyle: "solid", roundness: { type: 3 },
+    strokeColor: "#1e1e1e", label: { text, fontSize: 16 } });
+  const els = [{ type: "text", x: 0, y: 0, text: `${S.day.year} day ${S.day.day} · part ${S.part} · ${S.input.replace(":", " ")}`, fontSize: 20 }];
+  for (const s2 of sources) els.push(box(node("src:" + s2), 0, s2, "#a5d8ff"));
+  for (const c of r.ctes) els.push(box(node(c.name), depth[c.name], `${c.name}${c.recursive ? " ↻" : ""}\n${c.error ? "error" : c.rows == null ? "?" : fmtN(c.rows) + " rows"}`, c.error ? "#ffc9c9" : c.recursive ? "#ffec99" : "#e9ecef"));
+  els.push(box("n_answer", answerDepth, `answer\n${r.result?.rows?.[0]?.[0] ?? "–"}`, "#b2f2bb"));
+  const at = id => els.find(e => e.id === id);
+  const arrow = (from, to) => { const a = at(from), b2 = at(to); if (a && b2) els.push({ type: "arrow", x: a.x + 210, y: a.y + 35, width: b2.x - a.x - 210, height: b2.y - a.y, start: { id: from }, end: { id: to }, strokeColor: "#495057" }); };
+  for (const c of r.ctes) { for (const s2 of c.reads ?? []) arrow(node("src:" + s2), node(c.name)); for (const d of c.deps ?? []) arrow(node(d), node(c.name)); }
+  for (const d of r.main_deps ?? []) arrow(node(d), "n_answer");
+  // Ids must be unique per drop: suffix them.
+  const tag = "_" + Date.now().toString(36);
+  for (const e of els) { if (e.id) e.id += tag; if (e.start) e.start.id += tag; if (e.end) e.end.id += tag; }
+  await S.board.b.add(els);
+  st.textContent = `added the part ${S.part} pipeline`;
+}
+function addGrid() {
+  if (!S.board) return;
+  const g = S.lastRun?.result?.grid;
+  if (!g?.length) { toast("The last result isn't a grid: it needs r and c columns (and a value, like ch)", 4500); return; }
+  const lines = g.slice(0, 150).map(l => l.slice(0, 200));
+  S.board.b.add([
+    { type: "text", x: 0, y: 0, text: `${S.day.year} day ${S.day.day} · part ${S.part} · ${S.lastRun.input}`, fontSize: 20 },
+    { type: "text", x: 0, y: 40, text: lines.join("\n"), fontSize: 16, fontFamily: 3 },
+  ]);
+  $("#boardStatus").textContent = "added the grid" + (g.length > 150 ? " (first 150 rows)" : "");
+}
+
 // ---------------------------------------------------------------- notes
 // Your learnings per day, in Markdown: public (committed with the SQL) or private (beside
 // the input). Saved as you type; a note left as its starter text isn't kept.
@@ -1284,6 +1422,7 @@ async function selectDay(year, day, keepBufs = false) {
   location.hash = `${year}/${day}`; LS.set("day", [year, day]);
   if (S.year !== year) { LS.set("year", year); await loadCalendar(year); }
   if (!keepBufs) { S.puzzle = null; if (S.view === "puzzle") refreshPuzzle(); }
+  if (S.board && S.board.key !== `${year}/${day}`) { flushBoard(); if (S.view === "board") setTimeout(refreshBoard); }
   if (S.notes?.key !== `${year}/${day}`) { S.notes = null; $("#notesDot").style.display = "none"; if (S.view === "notes") refreshNotes(); }
   $("#dayTitle").textContent = `${year} · Day ${day}${d.title ? " — " + d.title : ""}`;
   $("#puzzleLink").textContent = "puzzle ↗"; $("#puzzleLink").href = d.url;
@@ -1860,6 +1999,7 @@ function setView(view) {
 }
 $("#viewTabs").addEventListener("click", e => {
   const t = e.target.closest(".tab"); if (!t) return;
+  if (phone.matches) setPane("out");
   setView(t.dataset.view);
   if (t.dataset.view === "puzzle") refreshPuzzle();
   if (t.dataset.view === "pipeline") refreshPipeline();
@@ -1867,10 +2007,19 @@ $("#viewTabs").addEventListener("click", e => {
   if (t.dataset.view === "plan") refreshPlan();
   if (t.dataset.view === "tests") refreshTests();
   if (t.dataset.view === "notes") refreshNotes();
+  if (t.dataset.view === "board") refreshBoard();
 });
 
 // ---------------------------------------------------------------- chrome
-$("#runBtn").onclick = () => { if (S.view === "tests") refreshTests(); else run(); };
+const phone = matchMedia("(max-width: 760px)");
+const setPane = p => { document.body.dataset.pane = p; for (const b of $$("#paneSeg button")) { b.classList.toggle("on", b.dataset.pane === p); b.setAttribute("aria-selected", String(b.dataset.pane === p)); } };
+setPane("code");
+$("#paneSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setPane(b.dataset.pane); });
+const setNav = open => { document.body.classList.toggle("nav-open", open); $("#navBtn").setAttribute("aria-expanded", String(open)); };
+$("#navBtn").onclick = () => setNav(!document.body.classList.contains("nav-open"));
+$("#scrim").onclick = () => setNav(false);
+$("#days").addEventListener("click", e => { if (phone.matches && e.target.closest(".day:not(.locked)")) setNav(false); });
+$("#runBtn").onclick = () => { if (phone.matches) setPane("out"); if (S.view === "tests") refreshTests(); else run(); };
 $("#saveBtn").onclick = () => save();
 $("#live").onclick = () => { S.live = !S.live; LS.set("live", S.live); $("#live").classList.toggle("on", S.live); };
 $("#live").classList.toggle("on", S.live);
@@ -1884,7 +2033,7 @@ document.addEventListener("keydown", e => {
     const st = S.steps; st.cur = Math.max(0, Math.min(st.iterations.length - 1, st.cur + (e.key === "ArrowRight" ? 1 : -1))); st.update?.();
   }
 });
-window.addEventListener("beforeunload", e => { if (["part1", "part2", "setup"].some(dirty)) { e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("beforeunload", e => { if (["part1", "part2", "setup"].some(dirty) || boardTimer) { e.preventDefault(); e.returnValue = ""; } });
 // split divider
 (() => {
   const d = $("#divider"), main = $("#main");
@@ -1933,6 +2082,7 @@ function applyTheme(choice, animate = true) {
   $("#theme").value = THEMES.some(([k]) => k === choice) ? choice : "auto";
   $$("#themeSwatch i").forEach((i, n) => i.style.background = `var(--${["bg", "acc", "sx-kw", "sx-str"][n]})`);
   redrawCanvases();
+  S.board?.b.setTheme?.(boardTheme());
 }
 function redrawCanvases() {
   if (S.view === "steps") S.steps?.update?.();

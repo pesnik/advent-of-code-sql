@@ -25,6 +25,8 @@ notify-debouncer-full = "0.8.0"
 reedline = "0.53.0"
 dotenvy = "0.15.7"
 tiny_http = "0.12.0"
+# The Board (crates/aocsql/ui/board: Excalidraw, built by web/board/build.mjs) inside the binary.
+include_dir = "0.7.4"
 sha2 = "0.11.3"
 
 [dev-dependencies]

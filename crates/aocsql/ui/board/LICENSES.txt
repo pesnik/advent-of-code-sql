@@ -1,0 +1,2 @@
+The Board bundles Excalidraw 0.18.1 (MIT, https://github.com/excalidraw/excalidraw),
+React (MIT) and their fonts (each under its own licence, see fonts/). Third-party notices: board.js.LEGAL.txt.

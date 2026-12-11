@@ -14,6 +14,7 @@
 //! * [`browser`]   — sign in with the adventofcode.com session your browser already has
 //! * [`examples`]  — example inputs with expected answers (scraped or your own)
 //! * [`cookbook`]  — every SQL technique and the days that use it (detected + tagged)
+//! * [`board`]     — a whiteboard per day (`board.excalidraw`)
 //! * [`notes`]     — per-day learnings in Markdown (public with the SQL, or private)
 //! * [`meta`]      — public `day.toml`, private `meta.toml`, the submission guard
 //! * [`history`]   — every run recorded in DuckDB, queryable with SQL
@@ -21,6 +22,7 @@
 //! * [`git`]       — provenance commits, change-aware hooks, bisect support
 
 pub mod aoc;
+pub mod board;
 #[cfg(feature = "browser-login")]
 pub mod browser;
 pub mod cookbook;
