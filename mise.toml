@@ -1,0 +1,7 @@
+# Pinned developer tools: `mise install` gives every contributor the same versions.
+# (Rust itself is pinned by rust-toolchain.toml; SQL engines are pinned by Cargo.lock.)
+[tools]
+just = "1.51.0"
+# The duckdb CLI matches the engine compiled into aocsql, so `aocsql shell` agrees with `aocsql run`.
+duckdb = "2.0.1"
+"cargo:sqruff" = "0.44.0"

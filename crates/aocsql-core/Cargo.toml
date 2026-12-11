@@ -1,0 +1,40 @@
+[package]
+name = "aocsql-core"
+description = "Engine-agnostic core for solving Advent of Code in SQL: runner, engines, inspector, AoC client."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["duckdb", "sqlite", "postgres", "postgres-embedded", "browser-login"]
+duckdb = ["dep:duckdb"]
+sqlite = ["dep:rusqlite"]
+postgres = ["dep:postgres"]
+# A pinned PostgreSQL server that aocsql downloads and manages itself (no system install).
+postgres-embedded = ["postgres", "dep:postgresql_embedded"]
+# Sign in by reading your adventofcode.com session from a local browser profile.
+browser-login = ["dep:rusqlite", "dep:aes", "dep:cbc", "dep:pbkdf2", "dep:sha1"]
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+jiff.workspace = true
+duckdb = { version = "1.20001.0", features = ["bundled"], optional = true }
+rusqlite = { version = "0.44.0", features = ["bundled", "functions"], optional = true }
+postgres = { version = "0.19.15", optional = true }
+postgresql_embedded = { version = "0.22.0", default-features = false, features = ["blocking", "theseus", "tls-rustls-ring"], optional = true }
+ureq = "3.6.0"
+regex = "1.13.2"
+html-escape = "0.3.1"
+sha2 = "0.11.3"
+aes = { version = "0.9.4", optional = true }
+cbc = { version = "0.2.1", optional = true }
+pbkdf2 = { version = "0.13.0", default-features = false, features = ["hmac"], optional = true }
+sha1 = { version = "0.11.0", optional = true }
+
+[dev-dependencies]
+tempfile = "3.27.0"

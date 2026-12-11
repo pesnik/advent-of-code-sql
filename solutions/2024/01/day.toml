@@ -1,0 +1,4 @@
+title = "Historian Hysteria"
+# Portable SQL: the same files pass on all three pinned engines.
+engines = ["duckdb", "postgres", "sqlite"]
+tags = ["sorting", "window-functions"]

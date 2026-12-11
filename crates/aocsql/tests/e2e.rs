@@ -1,0 +1,592 @@
+//! End-to-end tests of the `aocsql` binary on a throw-away workspace.
+//!
+//! The puzzle here is made up (AoC content must not be redistributed):
+//!   input: one integer per line
+//!   part 1: the sum
+//!   part 2: start at 1 and keep doubling; how many doublings until the value
+//!           reaches the input's maximum? (a recursive CTE)
+//!
+//! PostgreSQL is exercised only when `AOCSQL_TEST_POSTGRES=1` (it may download a
+//! pinned server on first use) or `DATABASE_URL` is set.
+
+use assert_cmd::Command;
+use predicates::prelude::*;
+use std::path::Path;
+
+const INPUT: &str = "3\n10\n7\n100\n";
+const EXAMPLE: &str = "1\n2\n5\n";
+
+const PART1: &str = "-- portable\nSELECT sum(cast(line AS BIGINT)) AS answer FROM input;\n";
+const PART2: &str = "\
+WITH RECURSIVE target AS (
+    SELECT max(cast(line AS BIGINT)) AS t FROM input
+),
+doubling (n, v) AS (
+    SELECT 0, 1
+    UNION ALL
+    SELECT n + 1, v * 2 FROM doubling, target WHERE v < t
+)
+SELECT max(n) AS answer FROM doubling;
+";
+
+fn aocsql(dir: &Path) -> Command {
+    let mut c = Command::cargo_bin("aocsql").unwrap();
+    c.arg("-C").arg(dir).arg("--no-history").env_remove("AOC_SESSION").env("NO_COLOR", "1");
+    c
+}
+
+fn workspace() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    aocsql(d).arg("init").assert().success();
+    aocsql(d).args(["new", "2015", "1", "--no-fetch"]).assert().success();
+    let sol = d.join("solutions/2015/01");
+    std::fs::write(sol.join("part1.sql"), PART1).unwrap();
+    std::fs::write(sol.join("part2.sql"), PART2).unwrap();
+    std::fs::write(sol.join("day.toml"), "title = \"Fixture\"\nengines = [\"duckdb\", \"sqlite\"]\n").unwrap();
+    let data = d.join("inputs/2015/01");
+    std::fs::write(data.join("input.txt"), INPUT).unwrap();
+    std::fs::write(data.join("examples/1.txt"), EXAMPLE).unwrap();
+    std::fs::write(
+        data.join("meta.toml"),
+        "[answers]\npart1 = \"120\"\npart2 = \"7\"\n\n[[example]]\nfile = \"examples/1.txt\"\npart1 = \"8\"\npart2 = \"3\"\n",
+    )
+    .unwrap();
+    dir
+}
+
+fn postgres_enabled() -> bool {
+    std::env::var("AOCSQL_TEST_POSTGRES").is_ok_and(|v| v == "1") || std::env::var("DATABASE_URL").is_ok()
+}
+
+#[test]
+fn init_creates_workspace_files() {
+    let ws = workspace();
+    for f in ["aoc.toml", ".gitignore", "lib/duckdb/00_core.sql", "lib/sqlite/00_core.sql", "templates/part.sql"] {
+        assert!(ws.path().join(f).is_file(), "{f} missing");
+    }
+}
+
+#[test]
+fn run_verifies_known_answers() {
+    let ws = workspace();
+    aocsql(ws.path())
+        .args(["run", "2015", "1"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("120").and(predicate::str::contains("verified")));
+    aocsql(ws.path())
+        .args(["run", "2015", "1", "-x", "1", "-e", "sqlite"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("8"));
+}
+
+#[test]
+fn test_passes_on_declared_engines() {
+    let ws = workspace();
+    aocsql(ws.path())
+        .args(["test", "2015", "1"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("8 passed · 0 failed"));
+}
+
+#[test]
+fn test_fails_and_reports_wrong_answers() {
+    let ws = workspace();
+    std::fs::write(ws.path().join("solutions/2015/01/part1.sql"), "SELECT 41 AS answer;").unwrap();
+    aocsql(ws.path())
+        .args(["test", "2015", "1", "-e", "duckdb"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("expected 120, got 41"));
+}
+
+#[test]
+fn errors_point_at_file_and_line() {
+    let ws = workspace();
+    std::fs::write(ws.path().join("solutions/2015/01/part1.sql"), "-- comment\n\nSELECT nope FROM input;").unwrap();
+    aocsql(ws.path()).args(["run", "2015", "1", "-p", "1"]).assert().stdout(predicate::str::contains("part1.sql:3"));
+}
+
+#[test]
+fn paranoid_catches_order_dependence() {
+    let ws = workspace();
+    std::fs::write(ws.path().join("inputs/2015/01/input.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n").unwrap();
+    std::fs::write(ws.path().join("solutions/2015/01/part1.sql"), "SELECT string_agg(line, ',') AS answer FROM input;")
+        .unwrap();
+    std::fs::remove_file(ws.path().join("solutions/2015/01/part2.sql")).unwrap();
+    std::fs::write(ws.path().join("inputs/2015/01/meta.toml"), "").unwrap();
+    aocsql(ws.path())
+        .args(["test", "2015", "1", "-e", "duckdb", "--paranoid"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("depends on row order"));
+}
+
+#[test]
+fn inspect_shows_every_cte() {
+    let ws = workspace();
+    aocsql(ws.path()).args(["inspect", "2015", "1", "-p", "2"]).assert().success().stdout(
+        predicate::str::contains("target")
+            .and(predicate::str::contains("doubling"))
+            .and(predicate::str::contains("recursive")),
+    );
+}
+
+#[test]
+fn stepper_matches_engine_semantics_on_every_engine() {
+    let ws = workspace();
+    let mut engines = vec!["duckdb", "sqlite"];
+    if postgres_enabled() {
+        engines.push("postgres");
+    }
+    for e in engines {
+        // 1 → 128 takes 7 doublings: iterations 0..=7, one row each, 8 rows total.
+        aocsql(ws.path())
+            .args(["inspect", "2015", "1", "-p", "2", "--steps", "doubling", "--sample", "0", "-e", e])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("converged doubling · 8 iterations · 8 rows total"));
+    }
+}
+
+#[test]
+fn query_and_grid() {
+    let ws = workspace();
+    aocsql(ws.path())
+        .args(["query", "2015", "1", "SELECT 0 AS r, 0 AS c, '#' AS ch UNION ALL SELECT 1, 2, '@'", "--grid"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("#..\n..@"));
+}
+
+#[test]
+fn helper_library_is_consistent_across_engines() {
+    let ws = workspace();
+    std::fs::write(ws.path().join("inputs/2015/01/input.txt"), "ab\ncd\n\nef\n").unwrap();
+    for e in ["duckdb", "sqlite"] {
+        aocsql(ws.path())
+            .args([
+                "query",
+                "2015",
+                "1",
+                "-e",
+                e,
+                "SELECT count(*) AS n, max(block) AS b, pmod(-7, 5) AS m FROM grid, block_lines WHERE grid.r = 0",
+            ])
+            .assert()
+            .success()
+            .stdout(
+                predicate::str::contains("6").and(predicate::str::contains("2")).and(predicate::str::contains("3")),
+            );
+    }
+}
+
+#[test]
+fn export_sql_is_self_contained() {
+    let ws = workspace();
+    aocsql(ws.path()).args(["export", "2015", "1", "-p", "2", "--with-input"]).assert().success().stdout(
+        predicate::str::contains("INSERT INTO input VALUES").and(predicate::str::contains("WITH RECURSIVE target")),
+    );
+}
+
+#[test]
+fn export_html_embeds_pinned_wasm() {
+    let ws = workspace();
+    let out = ws.path().join("out.html");
+    aocsql(ws.path()).args(["export", "2015", "1", "--html", "-o"]).arg(&out).assert().success();
+    let html = std::fs::read_to_string(out).unwrap();
+    assert!(html.contains(&format!("duckdb-wasm@{}", aocsql_core_wasm())));
+    assert!(html.contains("WITH RECURSIVE target"));
+}
+
+fn aocsql_core_wasm() -> &'static str {
+    "1.33.1-dev57.0"
+}
+
+#[test]
+fn commit_records_provenance_and_ledger_reads_it() {
+    let ws = workspace();
+    let d = ws.path();
+    let git = |args: &[&str]| {
+        let s = std::process::Command::new("git").args(args).current_dir(d).output().unwrap();
+        assert!(s.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&s.stderr));
+        String::from_utf8_lossy(&s.stdout).into_owned()
+    };
+    git(&["config", "user.name", "test"]);
+    git(&["config", "user.email", "test@example.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["commit", "--allow-empty", "-q", "-m", "init"]);
+    aocsql(d).args(["commit", "2015", "1"]).assert().success().stdout(predicate::str::contains("verified"));
+    let log = git(&["log", "-1", "--format=%B"]);
+    assert!(log.contains("Aocsql-Day: 2015/01"));
+    assert!(!log.contains("\n7\n"), "answer must not appear in clear");
+    aocsql(d).arg("ledger").assert().success().stdout(predicate::str::contains("2015/01"));
+
+    // A wrong solution must not be committed.
+    std::fs::write(d.join("solutions/2015/01/part1.sql"), "SELECT 1 AS answer;").unwrap();
+    aocsql(d)
+        .args(["commit", "2015", "1", "-p", "1"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("not committing"));
+}
+
+#[test]
+fn bisect_skips_when_nothing_to_run() {
+    let ws = workspace();
+    std::fs::remove_file(ws.path().join("solutions/2015/01/part1.sql")).unwrap();
+    std::fs::remove_file(ws.path().join("solutions/2015/01/part2.sql")).unwrap();
+    aocsql(ws.path()).args(["test", "2015", "1", "--bisect", "-q"]).assert().code(125);
+}
+
+#[test]
+fn external_engine_via_cli() {
+    // Any CLI that reads SQL on stdin works; use sqlite3 if it is installed.
+    if std::process::Command::new("sqlite3").arg("--version").output().is_err() {
+        return;
+    }
+    let ws = workspace();
+    let cfg = ws.path().join("aoc.toml");
+    let mut text = std::fs::read_to_string(&cfg).unwrap();
+    text.push_str("\n[engines.sqlite3cli]\ncommand = [\"sqlite3\", \"-batch\"]\nseparator = \"|\"\n");
+    std::fs::write(&cfg, text).unwrap();
+    aocsql(ws.path())
+        .args(["run", "2015", "1", "-p", "1", "-e", "sqlite3cli"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("120"));
+}
+
+#[test]
+fn postgres_when_enabled() {
+    if !postgres_enabled() {
+        return;
+    }
+    let ws = workspace();
+    aocsql(ws.path()).args(["test", "2015", "1", "-e", "postgres"]).assert().success();
+}
+
+#[test]
+fn doctor_json_lists_pinned_engines() {
+    let ws = workspace();
+    aocsql(ws.path()).args(["doctor", "--json", "--skip-postgres"]).assert().success().stdout(
+        predicate::str::contains("\"duckdb\": \"DuckDB v").and(predicate::str::contains("\"sqlite\": \"SQLite 3.")),
+    );
+}
+
+#[test]
+fn mcp_server_speaks_json_rpc() {
+    let ws = workspace();
+    let input = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"aoc_run","arguments":{"year":2015,"day":1,"part":1}}}"#,
+        "\n"
+    );
+    aocsql(ws.path())
+        .arg("mcp")
+        .write_stdin(input)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"serverInfo\"").and(predicate::str::contains(r#"\"answer\": \"120\""#)));
+}
+
+// ---------------------------------------------------------------- aocsql ui
+
+struct Server(std::process::Child, u16);
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn ui_server(ws: &Path) -> Server {
+    ui_server_env(ws, &[])
+}
+
+fn ui_server_env(ws: &Path, envs: &[(&str, String)]) -> Server {
+    use std::io::BufRead;
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("aocsql"))
+        .arg("-C")
+        .arg(ws)
+        .args(["--no-history", "ui", "--no-open", "--port", "17878"])
+        .env("NO_COLOR", "1")
+        .env_remove("AOC_SESSION")
+        .envs(envs.iter().map(|(k, v)| (*k, v.as_str())))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let port = line.split("127.0.0.1:").nth(1).and_then(|r| r.split('/').next()).unwrap().parse().unwrap();
+    Server(child, port)
+}
+
+fn http(port: u16, method: &str, path: &str, host: &str, token: Option<&str>, body: &str) -> (u16, String) {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let auth = token.map(|t| format!("X-Aocsql-Token: {t}\r\n")).unwrap_or_default();
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    let status = out.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, out.split_once("\r\n\r\n").map(|x| x.1.to_string()).unwrap_or_default())
+}
+
+#[test]
+fn ui_server_is_local_token_guarded_and_runs_unsaved_sql() {
+    let ws = workspace();
+    let srv = ui_server(ws.path());
+    let host = format!("127.0.0.1:{}", srv.1);
+
+    let (status, page) = http(srv.1, "GET", "/", &host, None, "");
+    assert_eq!(status, 200);
+    let token = page.split("const TOKEN = \"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    assert_eq!(token.len(), 32, "token is injected into the page");
+
+    // No token, wrong token, foreign Host (DNS rebinding): refused.
+    assert_eq!(http(srv.1, "GET", "/api/meta", &host, None, "").0, 401);
+    assert_eq!(http(srv.1, "GET", "/api/meta", &host, Some("nope"), "").0, 401);
+    assert_eq!(http(srv.1, "GET", "/", "evil.example:80", None, "").0, 403);
+
+    let (_, meta) = http(srv.1, "GET", "/api/meta", &host, Some(&token), "");
+    assert!(meta.contains(r#""capabilities":["run","test","inspect","steps","explain","grid"]"#), "{meta}");
+
+    // The editor buffer is run without touching the file on disk.
+    let req = r#"{"year":2015,"day":1,"part":1,"engine":"sqlite","input":"input","sql":"SELECT 41 AS answer;"}"#;
+    let (_, run) = http(srv.1, "POST", "/api/run", &host, Some(&token), req);
+    assert!(
+        run.contains(r#""answer":"41""#) && run.contains(r#""verdict":"fail""#) && run.contains(r#""expected":"120""#),
+        "{run}"
+    );
+    assert_eq!(std::fs::read_to_string(ws.path().join("solutions/2015/01/part1.sql")).unwrap(), PART1);
+
+    let req = r#"{"year":2015,"day":1,"part":2,"input":"input","cte":"doubling"}"#;
+    let (_, steps) = http(srv.1, "POST", "/api/steps", &host, Some(&token), req);
+    assert!(steps.contains(r#""total_rows":8"#) && steps.contains(r#""converged":true"#), "{steps}");
+
+    // Writes are limited to the day's SQL files.
+    let req = r#"{"year":2015,"day":1,"name":"../../aoc.toml","content":"x"}"#;
+    let (_, save) = http(srv.1, "POST", "/api/save", &host, Some(&token), req);
+    assert!(save.contains("refusing"), "{save}");
+}
+
+// ---------------------------------------------------------------- adventofcode.com (mocked)
+
+const MOCK_TOKEN: &str = "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab";
+
+/// A stand-in for adventofcode.com: account page, input, puzzle (part 2 after part 1), answers.
+fn aoc_mock() -> (u16, std::thread::JoinHandle<()>) {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let port = server.server_addr().to_ip().unwrap().port();
+    let handle = std::thread::spawn(move || {
+        let mut solved = std::collections::HashSet::new();
+        for mut req in server.incoming_requests() {
+            let authed = req.headers().iter().any(|h| h.field.equiv("Cookie") && h.value.as_str().contains(MOCK_TOKEN));
+            let url = req.url().to_string();
+            let account_page = url.len() == 5 && url[1..].bytes().all(|c| c.is_ascii_digit());
+            let body = if account_page {
+                if authed {
+                    r#"<div class="user">mock-elf <span class="star-count">0*</span></div>"#
+                } else {
+                    "[Log In]"
+                }
+                .to_string()
+            } else if !authed {
+                let _ = req.respond(tiny_http::Response::from_string("log in").with_status_code(400));
+                continue;
+            } else if url == "/2015/day/1/input" {
+                INPUT.to_string()
+            } else if url == "/2015/day/1" && req.method() == &tiny_http::Method::Get {
+                let mut page = r#"<main><article class="day-desc"><h2>--- Day 1: Sum Fun ---</h2><pre><code>1
+2
+5
+</code></pre><p>The sum is <code><em>8</em></code>.</p></article>"#
+                    .to_string();
+                if solved.contains("1") {
+                    page += r#"<p>Your puzzle answer was <code>120</code>.</p><article class="day-desc"><h2>--- Part Two ---</h2><p>It takes <code><em>3</em></code>.</p></article>"#;
+                }
+                page + "</main>"
+            } else if url == "/2015/day/1/answer" {
+                let mut form = String::new();
+                std::io::Read::read_to_string(req.as_reader(), &mut form).unwrap();
+                let level = if form.contains("level=1") { "1" } else { "2" };
+                let right =
+                    (level == "1" && form.contains("answer=120")) || (level == "2" && form.contains("answer=7"));
+                if right {
+                    solved.insert(level);
+                    "<main><article><p>That's the right answer! You are one gold star closer.</p></article></main>"
+                        .to_string()
+                } else {
+                    "<main><article><p>That's not the right answer; your answer is too low.  Please wait one minute before trying again.</p></article></main>".to_string()
+                }
+            } else {
+                let _ = req.respond(tiny_http::Response::from_string("nope").with_status_code(404));
+                continue;
+            };
+            let _ = req.respond(tiny_http::Response::from_string(body));
+        }
+    });
+    (port, handle)
+}
+
+fn bare_workspace() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    aocsql(dir.path()).arg("init").assert().success();
+    dir
+}
+
+/// Environment for running against the mock: its own config dir, and browser profiles read
+/// from `<xdg>/browsers` (a fixture), never from the real home directory.
+fn mock_env(port: u16, xdg: &Path) -> Vec<(&'static str, String)> {
+    vec![
+        ("AOCSQL_AOC_BASE", format!("http://127.0.0.1:{port}")),
+        ("AOCSQL_AOC_MIN_GAP_MS", "0".into()),
+        ("XDG_CONFIG_HOME", xdg.display().to_string()),
+        ("AOCSQL_BROWSER_HOME", xdg.join("browsers").display().to_string()),
+    ]
+}
+
+/// A Firefox profile under the fixture home holding adventofcode.com `session` cookies.
+fn firefox_profile(xdg: &Path, profile: &str, sessions: &[&str]) {
+    let root = if cfg!(target_os = "macos") {
+        "Library/Application Support/Firefox/Profiles"
+    } else if cfg!(windows) {
+        "AppData/Roaming/Mozilla/Firefox/Profiles"
+    } else {
+        ".mozilla/firefox"
+    };
+    let dir = xdg.join("browsers").join(root).join(profile);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = rusqlite::Connection::open(dir.join("cookies.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS moz_cookies (id INTEGER PRIMARY KEY, name TEXT, value TEXT, host TEXT, expiry INTEGER)",
+    )
+    .unwrap();
+    for (i, token) in sessions.iter().enumerate() {
+        db.execute(
+            "INSERT INTO moz_cookies (name, value, host, expiry) VALUES ('session', ?1, '.adventofcode.com', ?2)",
+            rusqlite::params![token, 4_000_000_000i64 - i as i64],
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn login_uses_the_browser_sign_in_and_skips_stale_sessions() {
+    let (port, _mock) = aoc_mock();
+    let xdg = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap(); // no workspace needed
+    let env = mock_env(port, xdg.path());
+    let login = || {
+        let mut c = assert_cmd::Command::cargo_bin("aocsql").unwrap();
+        c.current_dir(elsewhere.path()).env("NO_COLOR", "1").env_remove("AOC_SESSION");
+        c.envs(env.iter().map(|(k, v)| (*k, v.as_str()))).arg("login");
+        c
+    };
+    login().assert().failure().stdout(predicate::str::contains("no sign-in found"));
+
+    // An expired session (newest) and the live one: the live one is chosen.
+    let stale = "cd".repeat(64);
+    firefox_profile(xdg.path(), "x1.default-release", &[&stale, MOCK_TOKEN]);
+    login().assert().success().stdout(predicate::str::contains("signed in").and(predicate::str::contains("mock-elf")));
+    let stored = xdg.path().join("aocsql/session");
+    assert_eq!(std::fs::read_to_string(&stored).unwrap(), MOCK_TOKEN);
+
+    let mut out = assert_cmd::Command::cargo_bin("aocsql").unwrap();
+    out.current_dir(elsewhere.path()).envs(env.iter().map(|(k, v)| (*k, v.as_str()))).arg("logout");
+    out.assert().success();
+    assert!(!stored.exists());
+}
+
+#[test]
+fn cli_fetches_and_submits_through_the_shared_flow() {
+    let (port, _mock) = aoc_mock();
+    let ws = bare_workspace();
+    let xdg = tempfile::tempdir().unwrap();
+    let env = mock_env(port, xdg.path());
+    let run = |args: &[&str]| {
+        let mut c = aocsql(ws.path());
+        c.envs(env.iter().map(|(k, v)| (*k, v.as_str()))).env("AOC_SESSION", MOCK_TOKEN).args(args);
+        c
+    };
+    run(&["new", "2015", "1"]).assert().success().stdout(predicate::str::contains("4 lines"));
+    let data = ws.path().join("inputs/2015/01");
+    assert_eq!(std::fs::read_to_string(data.join("input.txt")).unwrap().trim_end(), INPUT.trim_end());
+    assert!(std::fs::read_to_string(ws.path().join("solutions/2015/01/day.toml")).unwrap().contains("Sum Fun"));
+    assert!(std::fs::read_to_string(data.join("meta.toml")).unwrap().contains(r#"part1 = "8""#));
+
+    std::fs::write(ws.path().join("solutions/2015/01/part1.sql"), PART1).unwrap();
+    run(&["submit", "2015", "1", "-p", "1"]).assert().success().stdout(predicate::str::contains("correct"));
+    let meta = std::fs::read_to_string(data.join("meta.toml")).unwrap();
+    assert!(meta.contains(r#"part1 = "120""#), "{meta}");
+    // Part 2's example arrived with the refreshed page.
+    assert!(meta.contains(r#"part2 = "3""#), "{meta}");
+}
+
+#[test]
+fn ui_connects_starts_and_submits_with_guard() {
+    let (port, _mock) = aoc_mock();
+    let ws = bare_workspace();
+    let xdg = tempfile::tempdir().unwrap();
+    let srv = ui_server_env(ws.path(), &mock_env(port, xdg.path()));
+    let host = format!("127.0.0.1:{}", srv.1);
+    let (_, page) = http(srv.1, "GET", "/", &host, None, "");
+    let token = page.split("const TOKEN = \"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let call = |path: &str, body: &str| http(srv.1, "POST", path, &host, Some(&token), body).1;
+
+    assert!(call("/api/aoc/status", "{}").contains(r#""session":null"#));
+    let wrong = format!(r#"{{"session":"{}"}}"#, "cd".repeat(64));
+    assert!(call("/api/aoc/connect", &wrong).contains("did not accept"));
+    let r = call("/api/aoc/connect", &format!(r#"{{"session":"session={MOCK_TOKEN}"}}"#));
+    assert!(r.contains(r#""user":"mock-elf""#), "{r}");
+    let stored = xdg.path().join("aocsql/session");
+    assert_eq!(std::fs::read_to_string(&stored).unwrap(), MOCK_TOKEN);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&stored).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let status = call("/api/aoc/status", "{}");
+    assert!(
+        status.contains(r#""session":"file""#) && status.contains("mock-elf") && !status.contains(MOCK_TOKEN),
+        "{status}"
+    );
+
+    let r = call("/api/aoc/start", r#"{"year":2015,"day":1}"#);
+    assert!(r.contains(r#""fetched":true"#) && r.contains(r#""input_lines":4"#), "{r}");
+    let cal = call("/api/calendar?year=2015", "");
+    assert!(cal.contains(r#""title":"Sum Fun""#) && cal.contains(r#""has_input":true"#), "{cal}");
+    let puzzle = call("/api/puzzle", r#"{"year":2015,"day":1}"#);
+    assert!(puzzle.contains("Sum Fun"), "{puzzle}");
+
+    let submit =
+        |answer: &str| call("/api/aoc/submit", &format!(r#"{{"year":2015,"day":1,"part":1,"answer":"{answer}"}}"#));
+    assert!(submit("119").contains(r#""status":"incorrect""#));
+    assert!(submit("119").contains(r#""status":"blocked""#), "an answer AoC rejected is never resent");
+    assert!(submit("100").contains(r#""status":"blocked""#), "below a known too-low answer");
+    assert!(submit("120").contains(r#""status":"correct""#));
+    assert!(submit("120").contains(r#""status":"known""#));
+
+    let r = call("/api/aoc/logout", "{}");
+    assert!(r.contains(r#""removed":true"#) && !stored.exists(), "{r}");
+
+    // Signing in from the browser: nothing there yet, then a profile with the session.
+    let r = call("/api/aoc/import", "{}");
+    assert!(r.contains(r#""found":false"#), "{r}");
+    firefox_profile(xdg.path(), "abc.default", &[MOCK_TOKEN]);
+    let r = call("/api/aoc/import", "{}");
+    assert!(r.contains(r#""found":true"#) && r.contains(r#""browser":"Firefox""#) && r.contains("mock-elf"), "{r}");
+    assert!(!r.contains(MOCK_TOKEN), "the token never goes back to the page");
+    assert_eq!(std::fs::read_to_string(&stored).unwrap(), MOCK_TOKEN);
+}

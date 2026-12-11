@@ -1,0 +1,66 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      # The embedded PostgreSQL build is downloaded once and cached.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.theseus
+          key: theseus-${{ runner.os }}-pg18
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+        env:
+          AOCSQL_TEST_POSTGRES: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Full verification against real inputs, which live in a *private* repository
+  # (AoC asks that inputs not be published). Add it as a submodule at inputs/ and
+  # give CI read access with an INPUTS_TOKEN secret; without the secret this is skipped.
+  verify:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - name: Check for private inputs
+        id: inputs
+        run: echo "available=${{ secrets.INPUTS_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.inputs.outputs.available == 'true'
+        with:
+          submodules: true
+          token: ${{ secrets.INPUTS_TOKEN }}
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.inputs.outputs.available == 'true'
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+        if: steps.inputs.outputs.available == 'true'
+      - uses: actions/cache@v4
+        if: steps.inputs.outputs.available == 'true'
+        with:
+          path: ~/.theseus
+          key: theseus-${{ runner.os }}-pg18
+      - name: Verify every solution on its declared engines (+ determinism check)
+        if: steps.inputs.outputs.available == 'true'
+        run: cargo run --release --locked -- --no-history test --paranoid

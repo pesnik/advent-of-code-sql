@@ -1,0 +1,201 @@
+# Advent of Code in SQL
+
+Pure-SQL solutions to [Advent of Code](https://adventofcode.com/), plus **`aocsql`**, the Rust toolchain built to make SQL a first-class puzzle language. It runs your queries on pinned, embedded engines; shows you every CTE of a pipeline; steps through recursive CTEs one iteration at a time; catches row-order bugs; and records every star in git as verifiable provenance.
+
+```text
+$ aocsql inspect 2024 10 --steps walk --grid       # watch a recursive CTE search a grid
+     0           9     5.64 ms                      # iteration · rows · time
+..0.0...
+........
+....0...
+     1          15    11.79 ms
+...1.1..
+..1.1...
+...
+converged walk · 10 iterations · 163 rows total · UNION
+```
+
+## `aocsql ui`
+
+```bash
+aocsql ui          # opens http://127.0.0.1:7878 — local only, nothing to install
+aocsql ui --init   # in an empty folder: create the workspace first
+```
+
+A local web UI built into the binary. Once it is open you only write SQL; everything else
+happens in the page, and works offline except where it talks to adventofcode.com.
+
+* **Sign in:** one click. AoC has no API sign-in; the site keeps you logged in with a
+  `session` cookie, so aocsql uses the one your browser already has: Firefox-based browsers
+  everywhere, Chrome/Arc/Brave/Edge/Vivaldi/Opera on macOS and Linux (macOS asks whether
+  `security` may use the browser's *Safe Storage* key: choose *Allow*, not *Always Allow*). Not logged in yet? The dialog sends you to the login page
+  and picks the sign-in up when you come back. It reads only the adventofcode.com cookie,
+  checks it with the site, and saves it to `~/.config/aocsql/session` (mode 0600), shared
+  with the CLI. Pasting the cookie remains as a fallback (Safari, Chrome on Windows).
+* **Calendar:** every day of the event with stars, a countdown to the next unlock, and
+  one-click *Start*: scaffold, download the input, read the puzzle, extract the examples.
+  Arm the next day and it starts by itself at unlock while the page is open. Events have
+  12 days from 2025 on, 25 before.
+* **Puzzle:** your copy of the puzzle text, in the current theme. Part 2 appears after part 1.
+* **Submit:** on the real input, from the result card. It saves, re-checks every example with
+  a known answer, and the same guard as `aocsql submit` refuses answers that were already
+  rejected or are ruled out by "too high"/"too low". A correct answer earns the star, fetches
+  part 2, and can commit with provenance (or turn on *commit on a correct answer* in Settings,
+  and install the pre-commit hook there).
+
+* **Editor:** SQL highlighting and a live run as you type, against an example or the real
+  input, on any engine. Errors mark the exact line the engine reported.
+* **Result:** the answer checked against the expected one, a timing breakdown
+  (load/lib/setup/solve), and grids drawn as maps.
+* **Pipeline:** every CTE with its row count, time and sample.
+* **Steps:** a recursive CTE iteration by iteration, with a rows-per-iteration chart, a
+  scrubber, play/pause, and the grid frontier drawn over its trail.
+* **Plan and Tests:** the engine's `EXPLAIN ANALYZE`, and every input × part × declared engine.
+* **Themes:** aocsql, 0x7A69 dark, PaperColor light/dark, GitHub dark, Gruvbox dark, Rosé
+  Pine Dawn and Catppuccin Frappé, or *Auto*, which follows the OS. Pick one in the status bar,
+  or set a repo default with `[ui] theme` in `aoc.toml`.
+
+It also follows your own editor: save in vim and the UI re-runs. The server binds
+127.0.0.1 only, needs a per-launch token, rejects foreign `Host` headers, and writes only
+`part1/part2/setup[.engine].sql`.
+
+## Why this exists
+
+Writing AoC in SQL is a great way to think in sets. The tooling around it was missing:
+
+| Problem | What `aocsql` does |
+|---|---|
+| "Works on my machine": answers depend on which DuckDB/Postgres you happen to have | **Engines are pinned by `Cargo.lock`.** DuckDB and SQLite are compiled into the binary. PostgreSQL is a pinned server that aocsql downloads, runs in a throw-away cluster and stops. `aocsql doctor` prints the exact fingerprint. |
+| A 12-CTE query fails and you comment things out one by one | **`aocsql inspect`** runs every CTE as its own query: row counts, cumulative timings, samples. |
+| Recursive CTEs are a black box | **`aocsql inspect --steps <cte>`** re-executes a recursive CTE *one iteration at a time*. Each iteration is materialized; you see rows, samples, and grid frames, or an animation with `--animate`. As far as we know, no other SQL tool does this. |
+| Results are coordinate rows, but the puzzle is a map | Any result with `(r, c[, ch])` columns renders **as a grid**. |
+| Passes the example, fails the real input | **`aocsql test --paranoid`** re-runs with shuffled/reversed physical row order and one thread. If the answer changes, you are relying on unspecified order. |
+| Wrong answers cost minutes of lockout | **`aocsql submit`** refuses answers that fail a known example, were already rejected, or are ruled out by an earlier "too high"/"too low". |
+| Which engine is right? | **`aocsql matrix`** runs every solution on every engine and flags disagreements. |
+| Sharing a solution means "install X first" | **`aocsql export --html`** writes one self-contained page that runs the solution in any browser (DuckDB-Wasm). Paste your input and get your answers. |
+| Git is an afterthought | **Native git**: provenance commits with trailers, change-aware pre-commit hook, `git bisect run` support. |
+| AI assistants guess at SQL bugs | **`aocsql mcp`** is a Model Context Protocol server: agents can run, test, inspect and step solutions, and debug with evidence. |
+
+## Quick start
+
+```bash
+cargo install --path crates/aocsql --locked     # or: just setup  (also installs pinned dev tools via mise)
+aocsql ui                                       # sign in, start a day, write SQL; or, in the terminal:
+aocsql login                                    # uses the adventofcode.com sign-in your browser already has
+
+aocsql new 2025 1        # scaffold + download input + extract examples and expected answers from the page
+aocsql watch 2025 1      # re-runs examples and the real input on every save
+aocsql submit 2025 1     # guarded submit; on success, part 2's examples are fetched
+```
+
+Starting your own repo for the community? `aocsql init my-aoc-sql` creates a fresh workspace. Every command also infers the day from the current directory, or from today's date in December.
+
+## The SQL contract
+
+Each run gets a fresh database with:
+
+| Table | Content |
+|---|---|
+| `input(lineno, line)` | one row per line, `lineno` starts at 1 |
+| `input_raw(content)` | the whole input (trailing newlines trimmed) |
+
+Then `lib/<engine>/*.sql` (helpers), then `setup.sql` (optional, shared by both parts), then `partN.sql`. **The answer is the first column of the first row of the last statement.** Engine-specific variants sit next to the portable file and win when present: `part1.postgres.sql`, `setup.duckdb.sql`.
+
+Helpers (same names on DuckDB, PostgreSQL and SQLite):
+
+| Helper | |
+|---|---|
+| `grid(r, c, ch)` | one row per character, 0-based |
+| `block_lines(block, lineno, line)` · `blocks(block, text)` | blank-line separated sections |
+| `dirs4(d, dr, dc, arrow)` · `dirs8(d, dr, dc)` | neighbour offsets |
+| `ints(text)` | all integers in a string (array; JSON array on SQLite) |
+| `pmod(a, b)` | non-negative modulo |
+
+## Commands
+
+```text
+aocsql init [DIR]                 new workspace
+aocsql new | fetch [Y D] [--wait] scaffold / download (waits for unlock with a countdown)
+aocsql run [Y D] [-p P] [-e ENGINE] [-x N | -i FILE] [--show] [--grid] [--explain]
+aocsql test [Y [D]] [-e ENGINE…] [--paranoid] [--changed [--staged]] [--bisect]
+aocsql watch [Y D]                live loop
+aocsql inspect [Y D] [-p P] [--steps CTE] [--grid] [--animate]
+aocsql query [Y D] "SQL" [--grid] ad-hoc SQL on the input + helpers
+aocsql ui [--port N] [--init]     local web UI: AoC account, calendar, puzzle, editor, submit, git
+aocsql login [--paste]            sign in with your browser's adventofcode.com session · logout
+aocsql repl [Y D]                 interactive shell on the pinned engine (.ctes, .steps, .grid, .part N)
+aocsql shell [Y D]                the system duckdb/sqlite3 CLI with the input preloaded
+aocsql submit [Y D] [-p P] [-a ANSWER] [--commit]
+aocsql commit [Y D]               verify against the known answer, commit with provenance
+aocsql matrix [Y]                 days × engines, timings, disagreement detector
+aocsql bench [Y D] [-n N]         median/min/max, compared with your best
+aocsql history [--sql SQL]        your run history is a DuckDB table: query it
+aocsql progress [--write]         stars / engines / best times table (updates this README)
+aocsql ledger                     stars recorded in git trailers
+aocsql hooks install              pre-commit: test only the days you touched
+aocsql export [Y D] [--html] [--with-input]
+aocsql doctor [--json]            exact engine versions, tools, configuration
+aocsql lint | fmt                 SQL lint/format via sqruff
+aocsql mcp                        MCP server for AI agents
+aocsql completions <shell>
+```
+
+## Reproducibility model
+
+* **Engines**: DuckDB 2.0.1 and SQLite 3.55 are compiled in. PostgreSQL 18 runs embedded: a pinned build, a temporary cluster per process, every session in a rolled-back transaction in its own schema. Bump them deliberately in `Cargo.lock` / `aoc.toml`. Any other engine plugs in through its CLI (`[engines.<name>]` in `aoc.toml`).
+* **Tools**: `rust-toolchain.toml` pins Rust. `mise.toml` pins `just`, the `duckdb` CLI (same version as the embedded engine) and `sqruff`. `.devcontainer/` and the `Dockerfile` give a one-command environment.
+* **Evidence**: every run is recorded in `.aocsql/history.duckdb` (engine version, git rev, SQL hash, input hash, timings). Every accepted star can be committed with trailers:
+
+```text
+solve(2024/10): part 2 — Hoof It
+
+Aocsql-Engine-Version: SQLite 3.55.0
+Aocsql-Solve-Ms: 14.566
+Aocsql-Answer-Sha256: 8b8b2039da03dec4      ← hashed: answers derive from private inputs
+Aocsql-Sql-Sha256: 5a4a139e6f94d462
+```
+
+## Native git
+
+* `git.auto_commit = true` (or `submit --commit`) commits the solution when AoC accepts it. `aocsql commit` does the same for stars earned earlier, after re-verifying them.
+* `aocsql hooks install`: each commit runs `aocsql test --changed --staged`, so only the days you touched (all days if `lib/` changed) are tested, on every engine they declare.
+* `git bisect run aocsql test 2024 10 --bisect` finds the commit that broke a day (exit 0/1/125).
+* Private inputs as a submodule at `inputs/` + an `INPUTS_TOKEN` secret → CI verifies real answers (`.github/workflows/ci.yml`) without publishing them.
+
+## Layout
+
+```text
+solutions/<year>/<dd>/   day.toml · setup.sql · part1.sql · part2.sql   (public)
+inputs/<year>/<dd>/      input.txt · examples/ · meta.toml · puzzle.html (private, gitignored)
+lib/<engine>/            helper macros/views loaded before every run
+templates/               scaffolding templates (part.sql, day.toml)
+crates/aocsql-core/      engine-agnostic library: engines, runner, inspector, stepper, git, AoC client
+crates/aocsql/           CLI, REPL, MCP server, web UI (ui/index.html, embedded)
+docs/                    ARCHITECTURE.md · ROADMAP.md
+```
+
+Puzzle text and inputs belong to Advent of Code and [must not be redistributed](https://adventofcode.com/about). They stay in `inputs/`, which is gitignored. The tool's own tests use made-up puzzles.
+
+## Development
+
+```bash
+just check        # fmt + clippy -D warnings + tests (unit + end-to-end)
+just test-all     # also against embedded PostgreSQL
+just matrix       # every solution × every engine
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROADMAP.md) (language-agnostic core, a GPUI desktop studio, a TUI). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Progress
+
+<!-- aocsql:progress:start -->
+**4 ⭐** · generated by `aocsql progress --write`
+
+### 2024
+
+| Day | Puzzle | Stars | Engines | Part 1 | Part 2 |
+|---:|---|:---:|---|---:|---:|
+| [1](https://adventofcode.com/2024/day/1) | [Historian Hysteria](solutions/2024/01) | ⭐⭐ | duckdb, postgres, sqlite | 1.5 ms | 0.8 ms |
+| [10](https://adventofcode.com/2024/day/10) | [Hoof It](solutions/2024/10) | ⭐⭐ | duckdb, postgres, sqlite | 8.2 ms | 8.9 ms |
+
+<!-- aocsql:progress:end -->

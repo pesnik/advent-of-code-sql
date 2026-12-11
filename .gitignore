@@ -1,0 +1,7 @@
+/target/
+/.aocsql/
+.env
+# Puzzle inputs and text must not be redistributed (https://adventofcode.com/about).
+# Keep them local, or in a *private* git submodule at inputs/ (then delete this line).
+/inputs/
+/dist/

@@ -1,0 +1,3 @@
+title = "Hoof It"
+engines = ["duckdb", "postgres", "sqlite"]
+tags = ["grid", "recursive-cte", "graph-search"]
