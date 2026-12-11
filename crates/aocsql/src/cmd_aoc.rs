@@ -65,16 +65,29 @@ pub fn login(ws: Option<&aocsql_core::Workspace>, paste: bool) -> Result<ExitCod
                 bold(&user),
                 dim(format!("(from {browser}, profile {profile}; saved to {})", saved_to.display()))
             ),
-            aoc::BrowserSignIn::NotFound { searched, rejected, problems } => {
+            aoc::BrowserSignIn::NotFound { searched, blocked, rejected, problems } => {
                 for p in &problems {
                     println!("  {} {p}", yellow("!"));
+                }
+                let readable: Vec<_> = searched.iter().filter(|b| !blocked.contains(b)).copied().collect();
+                if rejected == 0 && readable.is_empty() && !blocked.is_empty() {
+                    // Nothing could be looked at: don't claim the user isn't signed in.
+                    println!("{} couldn't read {}", red("no sign-in found:"), blocked.join(", "));
+                    println!("  {} `aocsql login --paste`  (recommended; you sign in about once a month)", green("→"));
+                    println!(
+                        "  {} or allow your terminal under System Settings → Privacy & Security → Full Disk Access \
+                         {}",
+                        dim("→"),
+                        dim("(this lets everything you run in it read all your files)")
+                    );
+                    return Ok(ExitCode::FAILURE);
                 }
                 let why = if searched.is_empty() {
                     "no supported browser found".to_string()
                 } else if rejected > 0 {
-                    format!("the session in {} has expired", searched.join(", "))
+                    format!("the session in {} has expired", readable.join(", "))
                 } else {
-                    format!("not signed in to adventofcode.com in {}", searched.join(", "))
+                    format!("not signed in to adventofcode.com in {}", readable.join(", "))
                 };
                 println!("{} {why}", red("no sign-in found:"));
                 println!(

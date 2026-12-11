@@ -1,0 +1,5 @@
+title = "Dusty Shed"
+# Engines this solution must pass on (`aocsql test` / `aocsql matrix`).
+# Engine-specific variants live next to the portable file: part1.postgres.sql, setup.duckdb.sql, ...
+engines = ["duckdb"]
+tags = []

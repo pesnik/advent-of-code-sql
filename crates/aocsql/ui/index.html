@@ -358,7 +358,8 @@ dialog::backdrop { background: color-mix(in srgb, var(--bg) 55%, transparent); b
 .miss { margin-bottom: var(--s3); padding: var(--s3) var(--s4); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r2); background: var(--warn-soft); }
 .miss > b { display: block; color: var(--text); font-weight: 600; margin-bottom: var(--s1); }
 .miss p { margin: 0 0 var(--s3); }
-.miss ul { margin: 0 0 var(--s3); padding-left: 18px; color: var(--dim); font-size: var(--fs-xs); }
+.miss ul { margin: 0 0 var(--s3); padding-left: 18px; color: var(--text); font-size: var(--fs-sm); line-height: 1.5; }
+.miss ul li + li { margin-top: var(--s1); }
 .dlg-body details { margin: var(--s1) 0 var(--s3); border-top: 1px solid var(--line); padding-top: var(--s3); }
 .dlg-body summary { cursor: pointer; color: var(--dim); font-size: var(--fs-sm); list-style: none; user-select: none; }
 .dlg-body summary::-webkit-details-marker { display: none; }
@@ -730,7 +731,10 @@ function openConnect() {
   };
   const tryBrowser = async () => {
     go.disabled = true; go.textContent = "Looking in your browsers…"; miss.hidden = true;
+    // A Chrome-family browser on macOS waits for the Keychain dialog, which can hide behind windows.
+    const slow = setTimeout(() => { go.textContent = mac ? "Waiting for macOS: answer the Keychain dialog (it may be behind other windows)…" : "Still looking…"; }, 2500);
     let r; try { r = await api("aoc/import", {}); } catch (e) { r = { ok: false, error: String(e) }; }
+    clearTimeout(slow);
     go.disabled = false; go.textContent = "Try again";
     if (r.ok && r.found) return signedIn(r);
     go.classList.remove("primary");
@@ -738,13 +742,19 @@ function openConnect() {
     if (!r.ok) miss.append(h("b", {}, r.error));
     else {
       const where = r.searched.length ? `Looked in ${r.searched.join(", ")}.` : "No supported browser found.";
-      miss.append(...[h("b", {}, r.rejected ? "Your browser's sign-in has expired." : "You're not signed in to adventofcode.com in a browser yet."),
-        h("p", {}, r.rejected ? "Log in again on adventofcode.com, then come back: aocsql checks again by itself."
+      const readable = r.searched.filter(b => !(r.blocked || []).includes(b));
+      const blockedOnly = (r.blocked || []).length && !readable.length && !r.rejected;
+      miss.append(...[h("b", {}, r.rejected ? "Your browser's sign-in has expired."
+          : blockedOnly ? `${mac ? "macOS" : "Your system"} keeps other apps out of ${r.blocked.join(", ")}.` : "You're not signed in to adventofcode.com in a browser yet."),
+        blockedOnly ? null : h("p", {}, r.rejected ? "Log in again on adventofcode.com, then come back: aocsql checks again by itself."
           : "Log in on adventofcode.com (with GitHub, Google, Reddit…), then come back: aocsql checks again by itself.",
           h("span", { class: "hint" }, " " + where)),
-        r.problems.length ? h("ul", {}, ...r.problems.map(p => h("li", {}, p))) : null,
-        h("a", { class: "btn sm primary", href: "https://adventofcode.com/auth/login", target: "_blank", rel: "noopener noreferrer",
+        !blockedOnly && r.problems.length ? h("ul", { class: "problems" }, ...r.problems.map(p => h("li", {}, p))) : null,
+        blockedOnly ? h("p", {}, "So aocsql can't pick up your sign-in by itself. Paste the cookie below instead: it takes a minute, about once a month. ",
+            h("span", { class: "hint" }, "(Or give the app that runs aocsql Full Disk Access in System Settings → Privacy & Security; that lets it read all your files.)"))
+          : h("a", { class: "btn sm primary", href: "https://adventofcode.com/auth/login", target: "_blank", rel: "noopener noreferrer",
           onclick: () => { waitingForLogin = true; } }, "Log in at adventofcode.com ↗")].filter(Boolean));
+      if (blockedOnly) { details.open = true; $("#keychainNote")?.remove(); setTimeout(() => input.focus(), 30); }
     }
     miss.hidden = false;
   };
@@ -769,17 +779,18 @@ function openConnect() {
     input.value = ""; signedIn(r);
   } }, "Use");
   input.addEventListener("keydown", e => { if (e.key === "Enter") use.click(); });
+  const details = h("details", {}, h("summary", {}, "Paste the cookie instead"),
+    h("ol", {},
+      h("li", {}, "In your browser, open adventofcode.com and the developer tools (", h("code", {}, mac ? "⌥⌘I" : "F12"), ") → ", h("b", {}, "Application"), " (Chrome) or ", h("b", {}, "Storage"), " (Firefox, Safari) → ", h("b", {}, "Cookies"), " → https://adventofcode.com."),
+      h("li", {}, "Copy the value of the cookie named ", h("code", {}, "session"), " and paste it here.")),
+    h("div", { class: "input-row" }, input, show, use), err);
 
   body.append(
     h("p", {}, "aocsql downloads your inputs and puzzle text and submits your answers. It uses the adventofcode.com sign-in you already have in your browser: nothing to copy."),
     go,
     miss,
-    mac ? h("div", { class: "note" }, "For Chrome, Arc, Brave or Edge, macOS asks whether ", h("code", {}, "security"), " may use the browser's ", h("b", {}, "Safe Storage"), " key. Choose ", h("b", {}, "Allow"), " (this time only); you sign in about once a month.") : null,
-    h("details", {}, h("summary", {}, "Paste the cookie instead"),
-      h("ol", {},
-        h("li", {}, "On adventofcode.com, open the developer tools (", h("code", {}, mac ? "⌥⌘I" : "F12"), ") → ", h("b", {}, "Application"), " (Chrome) or ", h("b", {}, "Storage"), " (Firefox, Safari) → ", h("b", {}, "Cookies"), "."),
-        h("li", {}, "Copy the value of the cookie named ", h("code", {}, "session"), ".")),
-      h("div", { class: "input-row" }, input, show, use), err),
+    mac ? h("div", { class: "note", id: "keychainNote" }, "For Chrome, Arc, Brave or Edge, macOS asks whether ", h("code", {}, "security"), " may use the browser's ", h("b", {}, "Safe Storage"), " key. Choose ", h("b", {}, "Allow"), " (this time only); you sign in about once a month.") : null,
+    details,
     h("div", { class: "note" }, "Only the adventofcode.com session is read. It is checked with the site, saved to ",
       h("code", {}, S.aoc?.session_file ?? "~/.config/aocsql/session"), " (readable only by you, shared with the CLI), sent only to adventofcode.com, and never shown here."),
   );

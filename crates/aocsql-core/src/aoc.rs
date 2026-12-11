@@ -106,8 +106,9 @@ pub fn session_file() -> Option<PathBuf> {
 pub enum BrowserSignIn {
     /// A session adventofcode.com accepted; it has been saved for every aocsql command.
     SignedIn { user: String, browser: &'static str, profile: String, saved_to: PathBuf, token: String },
-    /// Nothing usable. `rejected` counts sessions found but no longer accepted by the site.
-    NotFound { searched: Vec<&'static str>, rejected: usize, problems: Vec<String> },
+    /// Nothing usable. `rejected` counts sessions found but no longer accepted by the site;
+    /// `blocked` lists installed browsers the OS would not let aocsql read.
+    NotFound { searched: Vec<&'static str>, blocked: Vec<&'static str>, rejected: usize, problems: Vec<String> },
 }
 
 /// Sign in with the adventofcode.com session a local browser already has: every session found
@@ -138,13 +139,19 @@ pub fn sign_in_from_browser(ws: Option<&Workspace>) -> Result<BrowserSignIn> {
                 None => rejected += 1,
             }
         }
-        Ok(BrowserSignIn::NotFound { searched: scan.searched, rejected, problems: scan.problems })
+        Ok(BrowserSignIn::NotFound {
+            searched: scan.searched,
+            blocked: scan.blocked,
+            rejected,
+            problems: scan.problems,
+        })
     }
     #[cfg(not(feature = "browser-login"))]
     {
         let _ = ws;
         Ok(BrowserSignIn::NotFound {
             searched: vec![],
+            blocked: vec![],
             rejected: 0,
             problems: vec!["this aocsql was built without the browser-login feature".into()],
         })

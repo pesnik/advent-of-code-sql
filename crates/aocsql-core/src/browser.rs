@@ -35,6 +35,8 @@ pub struct Found {
 pub struct Scan {
     pub found: Vec<Found>,
     pub searched: Vec<&'static str>,
+    /// Installed browsers whose data the OS would not let us read.
+    pub blocked: Vec<&'static str>,
     pub problems: Vec<String>,
 }
 
@@ -151,8 +153,27 @@ const UNREADABLE: &[(&str, &str)] = &[
 pub fn scan(home: &Path) -> Scan {
     let mut scan = Scan::default();
     for b in BROWSERS {
-        let profiles: Vec<(String, PathBuf)> = b.roots.iter().flat_map(|r| profiles(&home.join(r), b.kind)).collect();
-        if profiles.is_empty() {
+        let mut profiles: Vec<(String, PathBuf)> = vec![];
+        let mut installed = false;
+        for root in b.roots {
+            match list_profiles(&home.join(root), b.kind) {
+                Ok(found) => {
+                    installed |= !found.is_empty();
+                    profiles.extend(found);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    // The browser is there, but the OS won't let us in: say so instead of
+                    // quietly reporting "not signed in".
+                    installed = true;
+                    if e.kind() == std::io::ErrorKind::PermissionDenied {
+                        scan.blocked.push(b.name);
+                    }
+                    scan.problems.push(blocked(b.name, &e));
+                }
+            }
+        }
+        if !installed {
             continue;
         }
         scan.searched.push(b.name);
@@ -161,7 +182,18 @@ pub fn scan(home: &Path) -> Scan {
             let rows = match read_rows(&db, b.kind) {
                 Ok(rows) => rows,
                 Err(e) => {
-                    scan.problems.push(format!("{} ({profile}): {e:#}", b.name));
+                    let msg = match e.root_cause().downcast_ref::<std::io::Error>() {
+                        Some(io) if io.kind() == std::io::ErrorKind::PermissionDenied => {
+                            if !scan.blocked.contains(&b.name) {
+                                scan.blocked.push(b.name);
+                            }
+                            blocked(b.name, io)
+                        }
+                        _ => format!("{} ({profile}): {e:#}", b.name),
+                    };
+                    if !scan.problems.contains(&msg) {
+                        scan.problems.push(msg);
+                    }
                     continue;
                 }
             };
@@ -210,9 +242,18 @@ pub fn scan(home: &Path) -> Scan {
     scan
 }
 
+/// Why a browser's data could not be read, in words that say what to do about it.
+fn blocked(name: &str, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::PermissionDenied && cfg!(target_os = "macos") {
+        format!("{name}: macOS keeps other apps out of this browser's data")
+    } else {
+        format!("{name}: could not read the browser's data ({e})")
+    }
+}
+
 /// Profile name and cookie database for each profile under a browser's root.
-fn profiles(root: &Path, kind: Kind) -> Vec<(String, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(root) else { return vec![] };
+fn list_profiles(root: &Path, kind: Kind) -> std::io::Result<Vec<(String, PathBuf)>> {
+    let entries = std::fs::read_dir(root)?;
     let mut out: Vec<(String, PathBuf)> = entries
         .flatten()
         .filter(|e| e.path().is_dir())
@@ -229,7 +270,7 @@ fn profiles(root: &Path, kind: Kind) -> Vec<(String, PathBuf)> {
         })
         .collect();
     out.sort();
-    out
+    Ok(out)
 }
 
 enum Value {
@@ -319,15 +360,43 @@ fn derive_key(password: &[u8], iterations: u32) -> [u8; 16] {
 
 #[cfg(target_os = "macos")]
 fn chromium_key(name: &str, keychain: &str, _secret_app: &str) -> Result<Vec<u8>, String> {
-    let out = std::process::Command::new("/usr/bin/security")
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    // macOS shows a dialog for this; it can open behind other windows, so don't wait forever.
+    const ANSWER_WITHIN: Duration = Duration::from_secs(90);
+    let mut child = Command::new("/usr/bin/security")
         .args(["find-generic-password", "-w", "-s", keychain])
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .map_err(|e| format!("{name}: could not ask the Keychain ({e})"))?;
-    if !out.status.success() {
-        return Err(format!("{name}: access to its key in the Keychain was not allowed"));
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < ANSWER_WITHIN => std::thread::sleep(Duration::from_millis(100)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "{name}: the macOS Keychain dialog was not answered (it may be behind other windows); try again"
+                ));
+            }
+            Err(e) => return Err(format!("{name}: could not ask the Keychain ({e})")),
+        }
+    };
+    if !status.success() {
+        // 44: no such item, i.e. this browser never stored a key.
+        return Err(if status.code() == Some(44) {
+            format!("{name}: no \"{keychain}\" key in the Keychain")
+        } else {
+            format!("{name}: access to \"{keychain}\" in the Keychain was not allowed")
+        });
     }
-    let password = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    Ok(derive_key(password.as_bytes(), 1003).to_vec())
+    let mut password = String::new();
+    child.stdout.take().map(|mut o| o.read_to_string(&mut password));
+    Ok(derive_key(password.trim().as_bytes(), 1003).to_vec())
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -450,10 +519,33 @@ mod tests {
         assert_eq!(leftovers, 0);
     }
 
+    /// A browser whose data the OS won't open is reported, not silently skipped.
+    #[cfg(unix)]
+    #[test]
+    fn a_blocked_browser_is_reported_not_skipped() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join(BROWSERS.iter().find(|b| b.name == "Firefox").unwrap().roots[0]);
+        std::fs::create_dir_all(root.join("p.default")).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let readable_anyway = std::fs::read_dir(&root).is_ok(); // e.g. running as root
+        let scan = scan(home.path());
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if readable_anyway {
+            return;
+        }
+        assert_eq!(scan.searched, ["Firefox"]);
+        assert_eq!(scan.blocked, ["Firefox"]);
+        assert!(scan.found.is_empty());
+        assert!(scan.problems.len() == 1 && scan.problems[0].starts_with("Firefox: "), "{:?}", scan.problems);
+    }
+
     #[test]
     fn an_empty_home_finds_nothing() {
         let home = tempfile::tempdir().unwrap();
         let scan = scan(home.path());
-        assert!(scan.found.is_empty() && scan.searched.is_empty() && scan.problems.is_empty());
+        assert!(
+            scan.found.is_empty() && scan.searched.is_empty() && scan.blocked.is_empty() && scan.problems.is_empty()
+        );
     }
 }

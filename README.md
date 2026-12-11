@@ -31,7 +31,9 @@ happens in the page, and works offline except where it talks to adventofcode.com
   `security` may use the browser's *Safe Storage* key: choose *Allow*, not *Always Allow*). Not logged in yet? The dialog sends you to the login page
   and picks the sign-in up when you come back. It reads only the adventofcode.com cookie,
   checks it with the site, and saves it to `~/.config/aocsql/session` (mode 0600), shared
-  with the CLI. Pasting the cookie remains as a fallback (Safari, Chrome on Windows).
+  with the CLI. Recent macOS keeps other apps out of browser data unless you grant Full Disk
+  Access; aocsql says so and opens the paste box instead (`aocsql login --paste` in the
+  terminal). Pasting is also the way for Safari and for Chrome on Windows.
 * **Calendar:** every day of the event with stars, a countdown to the next unlock, and
   one-click *Start*: scaffold, download the input, read the puzzle, extract the examples.
   Arm the next day and it starts by itself at unlock while the page is open. Events have

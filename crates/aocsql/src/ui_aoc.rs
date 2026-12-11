@@ -120,8 +120,9 @@ fn import(ws: &Workspace) -> Result<Value> {
             json!({"ok": true, "found": true, "user": user, "browser": browser, "profile": profile,
                    "saved_to": tilde(&saved_to), "env_override": aoc::session_source() == Some("env")})
         }
-        aoc::BrowserSignIn::NotFound { searched, rejected, problems } => {
-            json!({"ok": true, "found": false, "searched": searched, "rejected": rejected, "problems": problems})
+        aoc::BrowserSignIn::NotFound { searched, blocked, rejected, problems } => {
+            json!({"ok": true, "found": false, "searched": searched, "blocked": blocked, "rejected": rejected,
+                   "problems": problems})
         }
     })
 }
