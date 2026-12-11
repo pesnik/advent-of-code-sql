@@ -144,10 +144,18 @@ body.theming, body.theming * { transition: background-color .2s ease, border-col
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 ::selection { background: var(--sel); }
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background: var(--line3); border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-corner { background: transparent; }
+/* Scrollbars: a thin pill tinted from the theme's text colour on a clear track: quiet at
+   rest, brighter and a little wider under the pointer, strongest while dragged. (Chrome
+   doesn't repaint a custom scrollbar when its panel is hovered, so it never hides.)
+   Firefox gets the standard thin scrollbar in the same colours. */
+:root { --sb: color-mix(in srgb, var(--text) 16%, transparent); --sb-hover: color-mix(in srgb, var(--text) 34%, transparent); --sb-active: color-mix(in srgb, var(--text) 48%, transparent); }
+::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { min-height: 32px; min-width: 32px; border: 3px solid transparent; border-radius: 999px; background-color: var(--sb); background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: var(--sb-hover); }
+::-webkit-scrollbar-thumb:active { border-width: 2px; background-color: var(--sb-active); }
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--sb) transparent; } }
 
 /* ============================================================== header
    Same columns as the body: the brand sits over the sidebar, the title over the editor. */
@@ -292,6 +300,34 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 .pill.pass { background: var(--ok-soft); color: var(--ok); }
 .pill.fail, .pill.error { background: var(--err-soft); color: var(--err); }
 .pill.unknown { background: var(--warn-soft); color: var(--warn); }
+.pill.todo { background: var(--line); color: var(--dim); }
+/* tests */
+.tsec { display: flex; align-items: center; gap: var(--s2); margin: var(--s5) 0 var(--s2); }
+.tsec.first { margin-top: var(--s1); }
+.tsec h5 { margin: 0; }
+.tsec .hint { font-size: var(--fs-sm); }
+.excard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r3); padding: var(--s3) var(--s4); margin-bottom: var(--s2); }
+.excard .hd { display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl-sm); }
+.excard .hd b { font-weight: 600; }
+.excard .hd .hint { font-size: var(--fs-xs); }
+.excard .exp { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin-top: var(--s1); font: var(--fs-sm) var(--mono); color: var(--faint); }
+.excard .exp code { color: var(--text); }
+.excard details { margin-top: var(--s2); }
+.excard summary { cursor: pointer; color: var(--dim); font-size: var(--fs-sm); list-style: none; user-select: none; width: max-content; }
+.excard summary::-webkit-details-marker { display: none; }
+.excard summary::before { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 var(--s2) 2px 1px; border: solid var(--faint); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform var(--ease); }
+.excard details[open] summary::before { transform: rotate(45deg); margin-bottom: 3px; }
+.excard summary:hover { color: var(--text); }
+.excard pre { margin: var(--s2) 0 0; max-height: 200px; overflow: auto; padding: var(--s2) var(--s3); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); font: var(--fs-sm)/1.45 var(--mono); color: var(--code); }
+.exform { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s3); align-items: center; margin-top: var(--s3); }
+.exform > span { font-size: var(--fs-xs); font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .6px; }
+.exform > span.top { align-self: start; padding-top: var(--s2); }
+.exform .input { max-width: 260px; }
+.exform textarea.input { max-width: none; height: auto; min-height: 120px; padding: var(--s2) 10px; resize: vertical; font: var(--fs-sm)/1.45 var(--mono); }
+.exform .acts { grid-column: 2; display: flex; gap: var(--s2); align-items: center; }
+.exform .error { grid-column: 2; margin: 0; }
+.enginerow { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
+.enginerow label { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); cursor: pointer; }
 .sub { color: var(--dim); font-size: var(--fs-sm); margin-top: var(--s2); display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
 .sub code { font-family: var(--mono); color: var(--text); }
 .timing { display: flex; gap: 2px; height: 6px; margin: var(--s3) 0 var(--s2); }
@@ -923,6 +959,12 @@ function puzzleDoc(body) {
   em{font-style:normal;font-weight:700;color:${t("text")}}code em,em code{color:${t("warn")}}
   span[title]{border-bottom:1px dotted ${t("faint")};cursor:help}
   p.day-success,.star{color:${t("warn")}}ul{padding-left:22px}
+  ::selection{background:${t("sel")}}
+  ::-webkit-scrollbar{width:12px;height:12px;background:transparent}
+  ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+  ::-webkit-scrollbar-thumb{min-height:32px;min-width:32px;border:3px solid transparent;border-radius:999px;background-color:${t("sb")};background-clip:padding-box}
+  ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{border-width:2px;background-color:${t("sb-hover")}}
+  @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:${t("sb")} transparent}}
   </style>${body}`;
 }
 function renderPuzzle() {
@@ -977,6 +1019,8 @@ async function selectDay(year, day, keepBufs = false) {
     S.names[f] = d.files[f].name;
     if (!keepBufs || !dirty(f)) { S.bufs[f] = d.files[f].content; S.saved[f] = d.files[f].content; }
   }
+  S.starterText = {};
+  (d.starter || []).forEach((st, i) => { if (st) S.starterText["part" + (i + 1)] = d.files["part" + (i + 1)].content; });
   location.hash = `${year}/${day}`; LS.set("day", [year, day]);
   if (S.year !== year) { LS.set("year", year); await loadCalendar(year); }
   if (!keepBufs) { S.puzzle = null; if (S.view === "puzzle") refreshPuzzle(); }
@@ -984,7 +1028,7 @@ async function selectDay(year, day, keepBufs = false) {
   $("#puzzleLink").textContent = "puzzle ↗"; $("#puzzleLink").href = d.url;
   // inputs
   const sel = $("#input"); sel.innerHTML = "";
-  for (const i of d.inputs) sel.append(h("option", { value: i.id }, i.label + (i.guessed ? " (guessed)" : "")));
+  for (const i of d.inputs) sel.append(h("option", { value: i.id }, i.label + (i.guessed ? " · from puzzle" : "")));
   if (!d.inputs.length) sel.append(h("option", { value: "input" }, "no input yet"));
   const wanted = LS.get("input:" + dayKey(), d.inputs.find(i => i.id.startsWith("example"))?.id ?? "input");
   S.input = d.inputs.some(i => i.id === wanted) ? wanted : (d.inputs[0]?.id ?? "input");
@@ -999,7 +1043,7 @@ async function selectDay(year, day, keepBufs = false) {
 function renderEngines() {
   const sel = $("#engine"), declared = S.day?.engines ?? [];
   sel.innerHTML = "";
-  for (const e of S.meta.engines) sel.append(h("option", { value: e }, e + (S.day && !declared.includes(e) ? "  (not declared)" : "")));
+  for (const e of S.meta.engines) sel.append(h("option", { value: e }, e + (S.day && !declared.includes(e) ? "  (not in tests)" : "")));
   sel.value = S.engine;
   $("#stEngine").textContent = S.versions[S.engine] || S.engine;
 }
@@ -1052,15 +1096,18 @@ function renderResult(r) {
     if (r.expected) v.append(h("div", { class: "sub" }, "expected ", h("code", {}, r.expected)));
     return;
   }
-  const verdictText = r.verdict === "unknown" ? (r.input === "input" ? "not submitted yet" : "no expected answer")
+  const pf = "part" + S.part, starter = S.starterText?.[pf] != null && S.bufs[pf] === S.starterText[pf];
+  const verdict = starter ? "todo" : r.verdict;
+  const verdictText = starter ? "not started" : r.verdict === "unknown" ? (r.input === "input" ? "not submitted yet" : "no expected answer")
     : { pass: "✓ correct", fail: "✗ wrong" }[r.verdict] || r.verdict;
   const total = PHASES.reduce((a, [k]) => a + r.timing[k], 0) || 1;
   v.append(h("div", { class: "cards" },
     h("div", { class: "card" }, h("h4", {}, `Part ${S.part} · ${r.input}`),
       h("div", { class: "answer" + (r.answer == null ? " null" : "") }, r.answer ?? "NULL"),
-      h("div", { class: "sub" }, h("span", { class: "pill " + r.verdict }, verdictText),
-        r.expected && r.verdict !== "pass" ? h("span", {}, "  expected ", h("code", {}, r.expected)) : null),
-      submitBlock(r)),
+      h("div", { class: "sub" }, h("span", { class: "pill " + verdict }, verdictText),
+        starter ? h("span", {}, `${S.names[pf]} is still the starter query (it counts lines). Write yours here.`)
+          : r.expected && r.verdict !== "pass" ? h("span", {}, "  expected ", h("code", {}, r.expected)) : null),
+      starter ? null : submitBlock(r)),
     h("div", { class: "card" }, h("h4", {}, "Time"),
       h("div", { class: "answer", style: "font-size:var(--fs-xl)" }, fmtMs(r.timing.solve), h("small", {}, "solve")),
       h("div", { class: "timing" }, PHASES.map(([k, c]) => h("span", { style: `width:${100 * r.timing[k] / total}%;background:${c}`, title: `${k} ${fmtMs(r.timing[k])}` }))),
@@ -1359,22 +1406,129 @@ async function refreshPlan() {
 async function refreshTests() {
   const v = $("#view-tests"); if (!S.day) return;
   for (const f of ["part1", "part2", "setup"]) if (dirty(f)) { v.innerHTML = ""; v.append(h("p", { class: "hint" }, "Tests run the saved files. Save first (⌘S)."), h("button", { class: "btn", onclick: async () => { for (const f of ["part1", "part2", "setup"]) await save(f); refreshTests(); } }, "Save all and test")); return; }
-  v.innerHTML = ""; v.append(h("p", { class: "hint" }, "Testing every input × part on every declared engine…"));
+  const { year, day } = S.day;
+  if (!v.childElementCount) v.append(h("p", { class: "hint" }, "Checking your examples and input…"));
   busy(true, "testing");
-  let r; try { r = await api("test", { year: S.day.year, day: S.day.day, engine: "declared" }); } catch (e) { r = { ok: false, error: String(e) }; }
+  let r, ex;
+  try { [r, ex] = await Promise.all([api("test", { year, day, engine: "declared" }), api("examples", { year, day })]); }
+  catch (e) { r = { ok: false, error: String(e) }; }
+  if (S.day?.year !== year || S.day?.day !== day) return;
   v.innerHTML = "";
-  if (!r.ok) { v.append(h("div", { class: "error" }, r.error)); return; }
-  const c = k => r.rows.filter(x => x.verdict === k).length;
-  $("#testBadge").textContent = `${c("pass")}/${r.rows.length}`;
-  $("#stRun").className = c("fail") + c("error") ? "" : "ok"; $("#stRun").textContent = `tests: ${c("pass")} passed, ${c("fail")} failed, ${c("error")} errors`;
-  v.append(h("div", { class: "toolbar" }, h("span", { class: "pill pass" }, `${c("pass")} passed`), c("fail") ? h("span", { class: "pill fail" }, `${c("fail")} failed`) : null,
-    c("error") ? h("span", { class: "pill error" }, `${c("error")} errors`) : null, c("unknown") ? h("span", { class: "pill unknown" }, `${c("unknown")} unverified`) : null,
+  if (!r.ok) { $("#stRun").className = ""; $("#stRun").textContent = "tests failed to run"; v.append(h("div", { class: "error" }, r.error)); return; }
+  S.tests = { r, ex: ex.ok ? ex.examples : [] };
+  const checked = r.rows.filter(x => x.verdict !== "todo"), c = k => checked.filter(x => x.verdict === k).length;
+  $("#testBadge").textContent = checked.length ? `${c("pass")}/${checked.length}` : "";
+  $("#stRun").className = c("fail") + c("error") ? "" : "ok";
+  $("#stRun").textContent = `tests: ${c("pass")} passed, ${c("fail")} wrong, ${c("error")} errors`;
+  const parts = [1, 2].map(p => partStatus(p, r));
+  v.append(h("div", { class: "toolbar" },
+    parts.map((st, i) => h("span", { class: "pill " + st.cls }, `Part ${i + 1} · ${st.label}`)),
     h("span", { class: "spacer" }), h("button", { class: "btn", onclick: refreshTests }, "Run again")));
-  v.append(h("div", { class: "tablewrap", style: "max-height:none" }, h("table", {},
-    h("thead", {}, h("tr", {}, ["engine", "input", "part", "", "answer", "expected", "solve"].map(x => h("th", {}, x)))),
-    h("tbody", {}, r.rows.map(x => h("tr", {}, h("td", {}, x.engine), h("td", {}, x.input), h("td", {}, String(x.part)),
-      h("td", {}, h("span", { class: "pill " + x.verdict }, x.verdict)), h("td", { title: x.error || "" }, x.error ? x.error.split("\n")[0] : x.answer ?? "NULL"),
-      h("td", {}, x.expected ?? "–"), h("td", {}, fmtMs(x.ms))))))));
+  const multi = r.engines.length > 1;
+  parts.forEach((st, i) => {
+    const rows = r.rows.filter(x => x.part === i + 1);
+    v.append(h("div", { class: "tsec" + (i ? "" : " first") }, h("h5", {}, `Part ${i + 1}`), h("span", { class: "hint" }, st.note)));
+    if (!rows.length) return;
+    v.append(h("div", { class: "tablewrap", style: "max-height:none" }, h("table", {},
+      h("thead", {}, h("tr", {}, [multi ? "engine" : null, "input", "", "answer", "expected", "solve"].filter(x => x !== null).map(x => h("th", {}, x)))),
+      h("tbody", {}, rows.map(x => h("tr", {}, multi ? h("td", {}, x.engine) : null, h("td", {}, x.input),
+        h("td", {}, h("span", { class: "pill " + (x.verdict === "unknown" ? "unknown" : x.verdict) }, verdictWord(x))),
+        h("td", { title: x.error || "", class: x.verdict === "todo" ? "null" : "" }, x.verdict === "todo" ? "–" : x.error ? x.error.split("\n")[0] : x.answer ?? "NULL"),
+        h("td", {}, x.expected ?? "–"), h("td", {}, x.ms == null ? "–" : fmtMs(x.ms))))))));
+  });
+  const exBox = h("div"); v.append(exBox); renderExamples(exBox);
+  v.append(engineSection(r.engines));
+}
+function verdictWord(x) {
+  if (x.verdict === "unknown") return x.input === "input" ? "not submitted" : "no expected answer";
+  return { pass: "pass", fail: "wrong", error: "error", todo: "not started" }[x.verdict] || x.verdict;
+}
+function partStatus(p, r) {
+  const rows = r.rows.filter(x => x.part === p), file = S.names["part" + p] || `part${p}.sql`, ans = r.answers?.[p - 1];
+  const bad = rows.filter(x => x.verdict === "fail" || x.verdict === "error").length;
+  if (rows.some(x => x.verdict === "todo")) return { cls: "todo", label: "not started", note: `${file} is still the starter query, so there's nothing to check yet.` };
+  if (bad) return { cls: "fail", label: `${bad} wrong`, note: "Compare your answer with the expected one below." };
+  if (ans) return { cls: "pass", label: "solved", note: `adventofcode.com accepted ${ans}.` };
+  const real = rows.find(x => x.input === "input");
+  if (real?.verdict === "unknown") return { cls: "unknown", label: "not submitted", note: rows.length > 1 ? "Examples pass. Submit your answer from the Result tab." : "No example checks this part. Add one below, or submit from the Result tab." };
+  if (!rows.length) return { cls: "todo", label: "no checks", note: "Add an example below, or download your input." };
+  return { cls: "pass", label: "examples pass", note: "" };
+}
+
+// Examples: add, correct or remove. S.exEdit is the example being edited ("new" for the add form).
+function renderExamples(box) {
+  const list = S.tests?.ex ?? [];
+  box.innerHTML = "";
+  box.append(h("div", { class: "tsec" }, h("h5", {}, "Examples"),
+    h("span", { class: "hint" }, "Checked before your input. Add your own small cases here."),
+    h("span", { class: "spacer" }),
+    S.exEdit === "new" ? null : h("button", { class: "btn sm", onclick: () => { S.exEdit = "new"; renderExamples(box); } }, "Add example")));
+  if (S.exEdit === "new") box.append(exampleForm(box, null));
+  if (!list.length && S.exEdit !== "new") box.append(h("p", { class: "hint" }, "No examples yet. They're filled in from the puzzle page when you download a day, or add one yourself."));
+  for (const e of list) {
+    if (S.exEdit === e.n) { box.append(exampleForm(box, e)); continue; }
+    const lines = e.input ? e.input.replace(/\n$/, "").split("\n").length : 0;
+    const confirm = S.exConfirm === e.n;
+    box.append(h("div", { class: "excard" },
+      h("div", { class: "hd" }, h("b", {}, `example ${e.n}`),
+        h("span", { class: "hint" }, e.source === "auto" ? "from the puzzle page" : "yours"),
+        h("span", { class: "spacer" }),
+        confirm ? [h("span", { class: "hint" }, "Remove this example?"),
+          h("button", { class: "btn sm", onclick: async () => { await api("example/delete", { year: S.day.year, day: S.day.day, n: e.n }); S.exConfirm = null; await afterExampleChange(); } }, "Remove"),
+          h("button", { class: "btn sm ghost", onclick: () => { S.exConfirm = null; renderExamples(box); } }, "Cancel")]
+        : [h("button", { class: "btn sm ghost", onclick: () => { S.exEdit = e.n; S.exConfirm = null; renderExamples(box); } }, "Edit"),
+          h("button", { class: "btn sm ghost", onclick: () => { S.exConfirm = e.n; renderExamples(box); } }, "Remove")]),
+      h("div", { class: "exp" }, h("span", {}, "part 1 ", h("code", {}, e.part1 ?? "–")), h("span", {}, "part 2 ", h("code", {}, e.part2 ?? "–"))),
+      h("details", {}, h("summary", {}, `input · ${lines} line${lines === 1 ? "" : "s"}`), h("pre", {}, e.input ?? "(file missing)"))));
+  }
+}
+function exampleForm(box, e) {
+  const input = h("textarea", { class: "input", spellcheck: "false", placeholder: "Paste the example input" });
+  input.value = e?.input ?? "";
+  const p1 = h("input", { class: "input", value: e?.part1 ?? "", placeholder: "expected answer", spellcheck: "false" });
+  const p2 = h("input", { class: "input", value: e?.part2 ?? "", placeholder: "expected answer (optional)", spellcheck: "false" });
+  const err = h("div", { class: "error", hidden: true });
+  const submit = async () => {
+    const body = { year: S.day.year, day: S.day.day, input: input.value, part1: p1.value, part2: p2.value };
+    if (e) body.n = e.n;
+    const r = await api("example/save", body);
+    if (!r.ok) { err.hidden = false; err.textContent = r.error; return; }
+    S.exEdit = null; toast(e ? `example ${e.n} saved` : `added example ${r.n}`);
+    await afterExampleChange();
+  };
+  const form = h("div", { class: "excard" },
+    h("div", { class: "hd" }, h("b", {}, e ? `example ${e.n}` : "New example")),
+    h("div", { class: "exform" },
+      h("span", { class: "top" }, "input"), input,
+      h("span", {}, "part 1"), p1,
+      h("span", {}, "part 2"), p2,
+      err,
+      h("div", { class: "acts" }, h("button", { class: "btn sm primary", onclick: submit }, e ? "Save" : "Add example"),
+        h("button", { class: "btn sm ghost", onclick: () => { S.exEdit = null; renderExamples(box); } }, "Cancel"))));
+  setTimeout(() => (e ? p1 : input).focus());
+  return form;
+}
+async function afterExampleChange() {
+  // Example numbers and expected answers changed: reload the day's input list, then re-test.
+  await selectDay(S.day.year, S.day.day, true);
+  await refreshTests();
+}
+function engineSection(active) {
+  const box = h("div");
+  box.append(h("div", { class: "tsec" }, h("h5", {}, "Engines"), h("span", { class: "hint" }, "Tests run on the engines switched on here (engines in day.toml).")));
+  box.append(h("div", { class: "enginerow" }, S.meta.engines.map(en => {
+    const on = active.includes(en);
+    const sw = h("button", { class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": String(on), "aria-label": en, disabled: on && active.length === 1,
+      title: on && active.length === 1 ? "Keep at least one engine" : "",
+      onclick: async () => {
+        const next = on ? active.filter(x => x !== en) : [...active, en];
+        const r = await api("day/engines", { year: S.day.year, day: S.day.day, engines: S.meta.engines.filter(x => next.includes(x)) });
+        if (!r.ok) { toast(r.error); return; }
+        S.day.engines = r.engines; renderEngines(); refreshTests();
+      } });
+    return h("label", {}, sw, en);
+  })));
+  return box;
 }
 
 // ---------------------------------------------------------------- views
@@ -1465,15 +1619,19 @@ function redrawCanvases() {
   else if (S.view === "puzzle" && S.puzzle) renderPuzzle();
 }
 $("#theme").append(...THEMES.map(([k, label]) => h("option", { value: k }, label)));
-$("#theme").addEventListener("change", e => { LS.set("theme", e.target.value); applyTheme(e.target.value); });
-lightMq.addEventListener("change", () => { if ((LS.get("theme", S.meta?.theme ?? "auto")) === "auto") applyTheme("auto"); });
+$("#theme").addEventListener("change", e => {
+  LS.set("theme", e.target.value); applyTheme(e.target.value);
+  api("prefs", { theme: e.target.value }).then(r => { if (!r.ok) toast("theme not saved: " + r.error); });
+});
+lightMq.addEventListener("change", () => { if ($("#theme").value === "auto") applyTheme("auto"); });
 
 // ---------------------------------------------------------------- boot
 for (const k of $$("kbd[data-k]")) k.textContent = (mac ? "⌘" : "Ctrl ") + k.dataset.k;
 $("#keys").textContent = mac ? "⌘↵ run · ⌘S save · ⌘/ comment · ⌘1–3 files" : "Ctrl↵ run · Ctrl S save · Ctrl / comment · Ctrl 1–3 files";
+applyTheme(LS.get("theme", "auto"), false); // last choice in this browser, until the server answers
 (async () => {
   S.meta = await api("meta");
-  applyTheme(LS.get("theme", S.meta.theme ?? "auto"), false);
+  applyTheme(S.meta.theme ?? "auto", false); LS.set("theme", S.meta.theme ?? "auto");
   $("#ver").textContent = "v" + S.meta.version;
   const caps = new Set(S.meta.language.capabilities);
   for (const t of $$("#viewTabs .tab")) if (!caps.has(t.dataset.cap)) t.hidden = true;

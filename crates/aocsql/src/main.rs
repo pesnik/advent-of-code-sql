@@ -54,6 +54,49 @@ pub struct InputArgs {
 }
 
 #[derive(Subcommand)]
+pub enum ExampleCmd {
+    /// List the day's examples with their expected answers.
+    List {
+        #[command(flatten)]
+        day: DaySpec,
+    },
+    /// Add an example: its input from --file (or pasted on stdin) and the expected answer(s).
+    Add {
+        #[command(flatten)]
+        day: DaySpec,
+        /// Read the example input from this file instead of stdin.
+        #[arg(short, long, value_name = "FILE")]
+        file: Option<PathBuf>,
+        #[arg(long, value_name = "ANSWER")]
+        part1: Option<String>,
+        #[arg(long, value_name = "ANSWER")]
+        part2: Option<String>,
+    },
+    /// Correct example N: only the answers you pass change (`--part2 ""` clears one).
+    Set {
+        #[command(flatten)]
+        day: DaySpec,
+        /// The example's number, as shown by `aocsql example list`.
+        #[arg(short = 'x', long = "example", value_name = "N")]
+        n: usize,
+        /// Replace the example's input with this file.
+        #[arg(short, long, value_name = "FILE")]
+        file: Option<PathBuf>,
+        #[arg(long, value_name = "ANSWER")]
+        part1: Option<String>,
+        #[arg(long, value_name = "ANSWER")]
+        part2: Option<String>,
+    },
+    /// Remove example N and its file.
+    Rm {
+        #[command(flatten)]
+        day: DaySpec,
+        #[arg(short = 'x', long = "example", value_name = "N")]
+        n: usize,
+    },
+}
+
+#[derive(Subcommand)]
 enum Command {
     /// Create a new workspace (aoc.toml, helper library, templates, .gitignore).
     Init {
@@ -99,6 +142,12 @@ enum Command {
         explain: bool,
         #[arg(long)]
         threads: Option<usize>,
+    },
+    /// Show, add, correct or remove examples: small inputs with expected answers that
+    /// `test` checks before the real input (stored in inputs/<y>/<dd>/examples/).
+    Example {
+        #[command(subcommand)]
+        action: ExampleCmd,
     },
     /// Check solutions against examples and known answers (exit 1 on failure).
     Test {
@@ -430,6 +479,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Init { .. } | Command::Completions { .. } | Command::Login { .. } | Command::Logout => unreachable!(),
         Command::New { day, wait, no_fetch } => cmd_aoc::new(&ctx, &day, wait, no_fetch),
         Command::Fetch { day, wait } => cmd_aoc::fetch(&ctx, &day, wait),
+        Command::Example { action } => cmd_misc::example(&ctx, action),
         Command::Run { day, part, engine, input, show, grid, explain, threads } => {
             cmd_solve::run(&ctx, &day, part, engine, &input, cmd_solve::RunFlags { show, grid, explain, threads })
         }

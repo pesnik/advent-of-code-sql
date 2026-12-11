@@ -9,7 +9,7 @@ use aocsql_core::history::RunRecord;
 use aocsql_core::meta::{DayInfo, sha256_hex};
 use aocsql_core::runner::{self, Case, InputSel, RunOptions, RunResult, Solution};
 use aocsql_core::sql::split_statements;
-use aocsql_core::{DayId, git, viz};
+use aocsql_core::{DayId, git, scaffold, viz};
 use std::collections::BTreeSet;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -224,6 +224,7 @@ pub fn test(ctx: &Ctx, spec: &DaySpec, engines: &[String], f: TestFlags) -> Resu
         return Ok(ExitCode::SUCCESS);
     }
     let (mut pass, mut fail, mut unknown, mut errors, mut ran) = (0, 0, 0, 0, 0);
+    let mut not_started = BTreeSet::new();
     for day in days {
         let title = DayInfo::load(&ctx.ws.day_dir(day).join("day.toml"))?.title.unwrap_or_default();
         let engines = if engines.is_empty() { ctx.day_engines(day) } else { engines.to_vec() };
@@ -245,8 +246,13 @@ pub fn test(ctx: &Ctx, spec: &DaySpec, engines: &[String], f: TestFlags) -> Resu
             for (ci, case) in cases.iter().enumerate() {
                 let mut cells = Vec::new();
                 for p in [1u8, 2] {
-                    if !Solution::exists(&ctx.ws, day, p, en) {
-                        cells.push(format!("{:<18}", dim("–")));
+                    if !Solution::exists(&ctx.ws, day, p, en) || (!case.is_real && case.expected(p).is_none()) {
+                        cells.push(dim(format!("{:<18}", "–")).to_string());
+                        continue;
+                    }
+                    if scaffold::is_starter(&ctx.ws, day, p, en) {
+                        not_started.insert((day, p));
+                        cells.push(dim(format!("{:<18}", "not started")).to_string());
                         continue;
                     }
                     let sol = match Solution::load(&ctx.ws, day, p, en) {
@@ -325,7 +331,11 @@ pub fn test(ctx: &Ctx, spec: &DaySpec, engines: &[String], f: TestFlags) -> Resu
             }
         }
     }
-    let summary = format!("{pass} passed · {fail} failed · {errors} errors · {unknown} unverified");
+    let mut summary = format!("{pass} passed · {fail} failed · {errors} errors · {unknown} not submitted");
+    if !not_started.is_empty() {
+        summary +=
+            &format!(" · {} part{} not started", not_started.len(), if not_started.len() == 1 { "" } else { "s" });
+    }
     if !f.quiet || fail + errors > 0 {
         println!("\n{}", if fail + errors == 0 { green(&summary) } else { red(&summary) });
     }

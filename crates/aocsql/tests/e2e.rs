@@ -590,3 +590,69 @@ fn ui_connects_starts_and_submits_with_guard() {
     assert!(!r.contains(MOCK_TOKEN), "the token never goes back to the page");
     assert_eq!(std::fs::read_to_string(&stored).unwrap(), MOCK_TOKEN);
 }
+
+#[test]
+fn starter_parts_are_not_started_and_examples_can_be_managed() {
+    let ws = bare_workspace();
+    let d = ws.path();
+    aocsql(d).args(["new", "2024", "3", "--no-fetch"]).assert().success();
+
+    // CLI: add an example from stdin, then correct it.
+    aocsql(d)
+        .args(["example", "add", "2024", "3", "--part1", "6"])
+        .write_stdin("1\n2\n3\n")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("added example 1"));
+    aocsql(d)
+        .args(["example", "set", "2024", "3", "-x", "1", "--part2", "3"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("part 1 6").and(predicate::str::contains("part 2 3")));
+    // Untouched parts are "not started", which is not a failure.
+    aocsql(d)
+        .args(["test", "2024", "3"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("not started").and(predicate::str::contains("2 parts not started")));
+
+    // UI: the same, through the server.
+    let xdg = tempfile::tempdir().unwrap();
+    let srv = ui_server_env(d, &[("XDG_CONFIG_HOME", xdg.path().display().to_string())]);
+    let host = format!("127.0.0.1:{}", srv.1);
+    let (_, page) = http(srv.1, "GET", "/", &host, None, "");
+    let token = page.split("const TOKEN = \"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let call = |path: &str, body: &str| http(srv.1, "POST", path, &host, Some(&token), body).1;
+    let day = r#""year":2024,"day":3"#;
+
+    let t = call("/api/test", &format!("{{{day}}}"));
+    assert!(t.contains(r#""verdict":"todo""#) && !t.contains(r#""verdict":"fail""#), "{t}");
+    assert!(call("/api/day", &format!("{{{day}}}")).contains(r#""starter":[true,true]"#));
+
+    let sum = "SELECT sum(line::INTEGER) AS answer FROM input;\n";
+    std::fs::write(d.join("solutions/2024/03/part1.sql"), sum).unwrap();
+    let t = call("/api/test", &format!("{{{day}}}"));
+    assert!(t.contains(r#""answer":"6""#) && t.contains(r#""verdict":"pass""#), "{t}");
+
+    let r = call("/api/example/save", &format!(r#"{{{day},"input":"4\n5\n","part1":"9"}}"#));
+    assert!(r.contains(r#""n":2"#), "{r}");
+    assert!(call("/api/example/save", &format!(r#"{{{day},"input":"  ","part1":"1"}}"#)).contains("empty"));
+    let r = call("/api/example/save", &format!(r#"{{{day},"n":2,"part1":"10"}}"#));
+    assert!(r.contains(r#""ok":true"#), "{r}");
+    let t = call("/api/test", &format!("{{{day}}}"));
+    assert!(t.contains(r#""expected":"10""#) && t.contains(r#""verdict":"fail""#), "{t}");
+    assert!(call("/api/example/delete", &format!(r#"{{{day},"n":2}}"#)).contains(r#""ok":true"#));
+    assert!(!d.join("inputs/2024/03/examples/2.txt").exists());
+    let ex = call("/api/examples", &format!("{{{day}}}"));
+    assert!(ex.contains(r#""n":1"#) && !ex.contains(r#""n":2"#), "{ex}");
+
+    let r = call("/api/day/engines", &format!(r#"{{{day},"engines":["duckdb","sqlite"]}}"#));
+    assert!(r.contains(r#""engines":["duckdb","sqlite"]"#), "{r}");
+    assert!(call("/api/day/engines", &format!(r#"{{{day},"engines":[]}}"#)).contains("at least one"));
+
+    // The theme choice is kept in the config dir, so it survives a new port or browser.
+    assert!(call("/api/prefs", r#"{"theme":"../x"}"#).contains("not a theme"));
+    assert!(call("/api/prefs", r#"{"theme":"gruvbox"}"#).contains(r#""ok":true"#));
+    assert!(std::fs::read_to_string(xdg.path().join("aocsql/ui.json")).unwrap().contains("gruvbox"));
+    assert!(call("/api/meta", "{}").contains(r#""theme":"gruvbox""#));
+}

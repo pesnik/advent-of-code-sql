@@ -16,7 +16,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use aocsql_core::engine::{self, QueryResult};
 use aocsql_core::meta::{DataMeta, DayInfo, sha256_hex};
 use aocsql_core::runner::{self, InputSel, RunOptions, Solution};
-use aocsql_core::{DayId, viz};
+use aocsql_core::{DayId, examples, scaffold, viz};
 use serde_json::{Value, json};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -152,6 +152,11 @@ fn handle(ctx: &Ctx, mut req: Request, index: &str, token: &str, port: u16, chan
         "/api/inspect" => inspect(ctx, &args),
         "/api/steps" => steps(ctx, &args),
         "/api/test" => test(ctx, &args),
+        "/api/prefs" => save_prefs(&args),
+        "/api/examples" => examples_list(ctx, &args),
+        "/api/example/save" => example_save(ctx, &args),
+        "/api/example/delete" => example_delete(ctx, &args),
+        "/api/day/engines" => day_engines(ctx, &args),
         "/api/explain" => explain(ctx, &args),
         "/api/changes" => Ok(json!({"version": changes.load(Ordering::Relaxed)})),
         _ => Err(anyhow!("unknown endpoint {path}")),
@@ -241,7 +246,9 @@ fn meta(ctx: &Ctx) -> Result<Value> {
         "version": aocsql_core::VERSION,
         "workspace": ctx.ws.root.display().to_string(),
         "default_engine": ctx.default_engine(),
-        "theme": ctx.ws.config.ui.theme,
+        // Your pick in the theme menu (kept in the config dir, so every port and browser
+        // shares it), else the workspace default from aoc.toml.
+        "theme": load_prefs()["theme"].as_str().map(str::to_string).or_else(|| ctx.ws.config.ui.theme.clone()),
         "engines": engine::available(&ctx.ws),
         // Capabilities of the SQL language backend; other languages will declare their own.
         "language": {"name": "sql", "capabilities": ["run", "test", "inspect", "steps", "explain", "grid"]},
@@ -295,6 +302,7 @@ fn day(ctx: &Ctx, a: &Value) -> Result<Value> {
         inputs.push(json!({"id": format!("example:{}", i + 1), "label": format!("example {}", i + 1),
                            "expected": [ex.part1, ex.part2], "guessed": ex.source.as_deref() == Some("auto")}));
     }
+    let starter: Vec<bool> = [1u8, 2].iter().map(|&p| scaffold::is_starter(&ctx.ws, d, p, &engine)).collect();
     Ok(json!({
         "year": d.year, "day": d.day, "title": info.title.unwrap_or_default(), "url": d.url(),
         "engines": ctx.day_engines(d), "tags": info.tags,
@@ -304,6 +312,8 @@ fn day(ctx: &Ctx, a: &Value) -> Result<Value> {
             "setup": file(ctx.ws.setup_file(d, &engine), "setup.sql"),
         },
         "inputs": inputs,
+        "starter": starter,
+        "answers": [meta.answers.part1, meta.answers.part2],
     }))
 }
 
@@ -444,6 +454,15 @@ fn test(ctx: &Ctx, a: &Value) -> Result<Value> {
         };
         for case in runner::cases(&ctx.ws, d)? {
             for p in [1u8, 2] {
+                // An example only tests the parts it has an expected answer for.
+                if !case.is_real && case.expected(p).is_none() {
+                    continue;
+                }
+                if scaffold::is_starter(&ctx.ws, d, p, en) {
+                    rows.push(json!({"engine": en, "input": case.label, "part": p, "verdict": "todo",
+                                     "expected": case.expected(p)}));
+                    continue;
+                }
                 let Ok(sol) = Solution::load(&ctx.ws, d, p, en) else { continue };
                 let ev = evaluate(ctx, engine.as_ref(), &sol, &case, &RunOptions::default(), "ui");
                 let (answer, ms_, error) = match &ev.result {
@@ -455,7 +474,86 @@ fn test(ctx: &Ctx, a: &Value) -> Result<Value> {
             }
         }
     }
-    Ok(json!({"ok": true, "rows": rows}))
+    let meta = DataMeta::load(&ctx.ws.meta_path(d))?;
+    Ok(json!({"ok": true, "rows": rows, "engines": engines, "answers": [meta.answers.part1, meta.answers.part2]}))
+}
+
+/// UI preferences that follow you across workspaces: `~/.config/aocsql/ui.json`.
+fn prefs_path() -> Option<std::path::PathBuf> {
+    aocsql_core::aoc::session_file().and_then(|p| p.parent().map(|d| d.join("ui.json")))
+}
+
+fn load_prefs() -> Value {
+    prefs_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
+}
+
+fn save_prefs(a: &Value) -> Result<Value> {
+    let theme = a["theme"].as_str().context("theme")?;
+    if theme.is_empty() || theme.len() > 40 || !theme.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        bail!("not a theme name: {theme:?}");
+    }
+    let path = prefs_path().context("no config directory (set HOME or XDG_CONFIG_HOME)")?;
+    let mut prefs = load_prefs();
+    prefs["theme"] = json!(theme);
+    std::fs::create_dir_all(path.parent().expect("has parent"))?;
+    std::fs::write(&path, serde_json::to_string_pretty(&prefs)? + "\n")?;
+    Ok(json!({"ok": true}))
+}
+
+fn day_id(a: &Value) -> Result<DayId> {
+    DayId::new(a["year"].as_u64().context("year")? as u16, a["day"].as_u64().context("day")? as u8)
+}
+
+fn examples_list(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    let list: Vec<Value> = examples::list(&ctx.ws, d)?
+        .into_iter()
+        .map(|e| {
+            json!({"n": e.n, "file": e.file.display().to_string(), "input": e.input,
+                   "part1": e.part1, "part2": e.part2, "source": e.source})
+        })
+        .collect();
+    Ok(json!({"ok": true, "examples": list}))
+}
+
+/// Add an example (no `n`) or replace example `n`'s answers and input.
+fn example_save(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    let (input, p1, p2) = (a["input"].as_str(), a["part1"].as_str(), a["part2"].as_str());
+    let n = match a["n"].as_u64() {
+        Some(n) => {
+            examples::update(&ctx.ws, d, n as usize, input, p1, p2)?;
+            n as usize
+        }
+        None => examples::add(&ctx.ws, d, input.context("input")?, p1, p2)?,
+    };
+    Ok(json!({"ok": true, "n": n}))
+}
+
+fn example_delete(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    examples::remove(&ctx.ws, d, a["n"].as_u64().context("n")? as usize)?;
+    Ok(json!({"ok": true}))
+}
+
+/// Which engines `test` checks this day on (day.toml `engines`).
+fn day_engines(ctx: &Ctx, a: &Value) -> Result<Value> {
+    let d = day_id(a)?;
+    let want: Vec<String> =
+        a["engines"].as_array().context("engines")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+    let available = engine::available(&ctx.ws);
+    if let Some(bad) = want.iter().find(|e| !available.contains(e)) {
+        bail!("{bad} is not available in this build");
+    }
+    if want.is_empty() {
+        bail!("keep at least one engine");
+    }
+    scaffold::set_engines(&ctx.ws, d, &want)?;
+    Ok(json!({"ok": true, "engines": ctx.day_engines(d)}))
 }
 
 fn explain(ctx: &Ctx, a: &Value) -> Result<Value> {

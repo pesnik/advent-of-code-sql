@@ -3,12 +3,12 @@
 use crate::cmd_solve::{default_case, engine_name};
 use crate::ctx::Ctx;
 use crate::ui::{self, bold, dim, green, red, yellow};
-use crate::{DaySpec, InputArgs, resolve_day};
+use crate::{DaySpec, ExampleCmd, InputArgs, resolve_day};
 use anyhow::{Context, Result, bail};
 use aocsql_core::engine::{self, PORTABLE_INPUT_DDL, input_script};
 use aocsql_core::meta::{DataMeta, DayInfo};
 use aocsql_core::runner::{InputSel, SqlFile};
-use aocsql_core::{aoc, export as exp, git};
+use aocsql_core::{DayId, aoc, examples, export as exp, git};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -270,4 +270,82 @@ pub fn sqruff(ctx: &Ctx, action: &str, paths: Vec<PathBuf>) -> Result<ExitCode> 
         .status()
         .context("running sqruff — install it with `mise install` or `cargo install sqruff`")?;
     Ok(if status.success() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+// ---------------------------------------------------------------------------
+
+pub fn example(ctx: &Ctx, action: ExampleCmd) -> Result<ExitCode> {
+    let read = |file: Option<PathBuf>| -> Result<String> {
+        match file {
+            Some(f) => std::fs::read_to_string(&f).with_context(|| format!("reading {}", f.display())),
+            None => {
+                use std::io::{IsTerminal, Read};
+                if std::io::stdin().is_terminal() {
+                    eprintln!("{}", dim("paste the example input, then press Ctrl-D on an empty line"));
+                }
+                let mut s = String::new();
+                std::io::stdin().read_to_string(&mut s)?;
+                Ok(s)
+            }
+        }
+    };
+    let show = |day: DayId| -> Result<()> {
+        let list = examples::list(&ctx.ws, day)?;
+        if list.is_empty() {
+            println!(
+                "{}",
+                dim(format!(
+                    "{day}: no examples yet. add one: aocsql example add {} {} --part1 ANSWER < example.txt",
+                    day.year, day.day
+                ))
+            );
+        }
+        for e in list {
+            let lines = e.input.as_deref().map(|t| t.lines().count()).unwrap_or(0);
+            let ans = |a: Option<String>| a.unwrap_or_else(|| "–".into());
+            let from = match e.source.as_deref() {
+                Some("auto") => yellow("from the puzzle page (check it)"),
+                _ => dim("yours").to_string(),
+            };
+            println!(
+                "  {}  {:<18} part 1 {:<14} part 2 {:<14} {}",
+                bold(format!("example {}", e.n)),
+                dim(format!("{} ({lines} lines)", e.file.display())),
+                ans(e.part1),
+                ans(e.part2),
+                from
+            );
+        }
+        Ok(())
+    };
+    match action {
+        ExampleCmd::List { day } => show(resolve_day(&ctx.ws, &day)?)?,
+        ExampleCmd::Add { day, file, part1, part2 } => {
+            let day = resolve_day(&ctx.ws, &day)?;
+            let input = read(file)?;
+            let n = examples::add(&ctx.ws, day, &input, part1.as_deref(), part2.as_deref())?;
+            println!("{} added example {n}", green("✓"));
+            show(day)?;
+        }
+        ExampleCmd::Set { day, n, file, part1, part2 } => {
+            let day = resolve_day(&ctx.ws, &day)?;
+            let cur = examples::list(&ctx.ws, day)?
+                .into_iter()
+                .find(|e| e.n == n)
+                .with_context(|| format!("there is no example {n}"))?;
+            let input = file.map(|f| read(Some(f))).transpose()?;
+            let p1 = part1.or(cur.part1);
+            let p2 = part2.or(cur.part2);
+            examples::update(&ctx.ws, day, n, input.as_deref(), p1.as_deref(), p2.as_deref())?;
+            println!("{} updated example {n}", green("✓"));
+            show(day)?;
+        }
+        ExampleCmd::Rm { day, n } => {
+            let day = resolve_day(&ctx.ws, &day)?;
+            examples::remove(&ctx.ws, day, n)?;
+            println!("{} removed example {n}", green("✓"));
+            show(day)?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }

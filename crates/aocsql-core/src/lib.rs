@@ -12,6 +12,7 @@
 //! * [`viz`]       — results that are grids, rendered as grids
 //! * [`aoc`]       — adventofcode.com client (polite, cached, guarded)
 //! * [`browser`]   — sign in with the adventofcode.com session your browser already has
+//! * [`examples`]  — example inputs with expected answers (scraped or your own)
 //! * [`meta`]      — public `day.toml`, private `meta.toml`, the submission guard
 //! * [`history`]   — every run recorded in DuckDB, queryable with SQL
 //! * [`export`]    — standalone `.sql` and zero-install HTML (DuckDB-Wasm)
@@ -22,6 +23,7 @@ pub mod aoc;
 pub mod browser;
 pub mod cte;
 pub mod engine;
+pub mod examples;
 pub mod export;
 pub mod flow;
 pub mod git;

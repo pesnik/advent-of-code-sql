@@ -56,6 +56,44 @@ fn template(ws: &Workspace, name: &str, fallback: &'static str) -> String {
     std::fs::read_to_string(ws.templates_dir().join(name)).unwrap_or_else(|_| fallback.to_string())
 }
 
+/// True while a part file is still the starter `aocsql new` wrote: there is nothing to
+/// test yet, so a wrong answer from it is "not started", not "failed".
+pub fn is_starter(ws: &Workspace, day: DayId, part: u8, engine: &str) -> bool {
+    let Some(text) = ws.part_file(day, part, engine).and_then(|p| std::fs::read_to_string(p).ok()) else {
+        return false;
+    };
+    let title = DayInfo::load(&ws.day_dir(day).join("day.toml")).ok().and_then(|i| i.title).unwrap_or_default();
+    let norm = |s: &str| s.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_string();
+    let have = norm(&text);
+    [template(ws, "part.sql", PART_TEMPLATE), PART_TEMPLATE.to_string()]
+        .iter()
+        .flat_map(|t| [render(t, day, part, &title), render(t, day, part, "")])
+        .any(|t| norm(&t) == have)
+}
+
+/// Set the engines a day's tests run on (`engines = [...]` in day.toml), keeping the rest.
+pub fn set_engines(ws: &Workspace, day: DayId, engines: &[String]) -> Result<()> {
+    if let Some(bad) =
+        engines.iter().find(|e| e.is_empty() || !e.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    {
+        bail!("not an engine name: {bad:?}");
+    }
+    let path = ws.day_dir(day).join("day.toml");
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let line = format!("engines = {}", toml::Value::Array(engines.iter().cloned().map(toml::Value::String).collect()));
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    match lines.iter().position(|l| l.trim_start().starts_with("engines") && l.contains('=')) {
+        Some(i) if lines[i].contains(']') => lines[i] = line,
+        Some(_) => bail!("{} spreads `engines` over several lines; edit it by hand", path.display()),
+        None => lines.push(line),
+    }
+    let new = lines.join("\n") + "\n";
+    toml::from_str::<DayInfo>(&new).map_err(|e| anyhow::anyhow!("day.toml would no longer parse: {e}"))?;
+    std::fs::create_dir_all(ws.day_dir(day))?;
+    std::fs::write(&path, new)?;
+    Ok(())
+}
+
 /// Create `solutions/<y>/<dd>` and `inputs/<y>/<dd>`; never overwrites.
 pub fn new_day(ws: &Workspace, day: DayId, title: Option<&str>) -> Result<Vec<PathBuf>> {
     let dir = ws.day_dir(day);
