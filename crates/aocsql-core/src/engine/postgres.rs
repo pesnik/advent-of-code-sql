@@ -27,6 +27,19 @@ struct Running {
 const HINT: &str = "hint: retry when online (the build is cached in ~/.theseus afterwards), raise AOCSQL_PG_SETUP_TIMEOUT, \
 or use an existing server: DATABASE_URL=postgresql://user@localhost/db (postgres.mode = \"external\")";
 
+/// The pinned build is listed through GitHub's API, which allows 60 anonymous requests an
+/// hour per network address; on shared networks (offices, carriers) that runs out.
+#[cfg(feature = "postgres-embedded")]
+const RATE_LIMIT_HINT: &str = "hint: GitHub turned the download away (403): it allows 60 anonymous requests an hour per \
+network address, and shared networks run out. Sign the download in with a GitHub token: \
+`export GITHUB_TOKEN=$(gh auth token)` (or any token; no scopes needed), then run it again. \
+Only the first run downloads; the build is cached in ~/.theseus";
+
+#[cfg(feature = "postgres-embedded")]
+fn rate_limited(msg: &str) -> bool {
+    msg.contains("403") || msg.to_ascii_lowercase().contains("rate limit")
+}
+
 impl PostgresEngine {
     pub fn new(ws: &Workspace) -> Result<Self> {
         Ok(Self { cfg: ws.config.postgres.clone(), running: Mutex::new(None) })
@@ -97,6 +110,7 @@ impl PostgresEngine {
         });
         match rx.recv_timeout(std::time::Duration::from_secs(limit)) {
             Ok(Ok((url, server))) => Ok(Running { url, _server: Some(server) }),
+            Ok(Err(e)) if rate_limited(&format!("{e:#}")) => Err(e.context(RATE_LIMIT_HINT)),
             Ok(Err(e)) => Err(e.context(HINT)),
             Err(_) => {
                 bail!("embedded PostgreSQL setup did not finish within {limit}s (is github.com reachable?)\n{HINT}")

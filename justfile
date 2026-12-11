@@ -3,7 +3,14 @@ default:
     @just --list
 
 # Install pinned dev tools (just, duckdb CLI, sqruff) and the aocsql binary.
+# Downloads go through GitHub's API, which allows only 60 anonymous requests an hour per
+# network address (shared networks run out): your `gh` login is used when you have one.
 setup:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "${GITHUB_TOKEN:-}" ] && command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+        export GITHUB_TOKEN="$(gh auth token)"
+    fi
     mise install
     cargo install --path crates/aocsql --locked
 

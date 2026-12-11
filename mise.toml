@@ -2,6 +2,18 @@
 # (Rust itself is pinned by rust-toolchain.toml; SQL engines are pinned by Cargo.lock.)
 [tools]
 just = "1.51.0"
-# The duckdb CLI matches the engine compiled into aocsql, so `aocsql shell` agrees with `aocsql run`.
-duckdb = "2.0.1"
 "cargo:sqruff" = "0.44.0"
+
+# The duckdb CLI matches the engine compiled into aocsql, so `aocsql shell` agrees with `aocsql run`.
+# Straight from DuckDB's GitHub releases (mise verifies their signed provenance): DuckDB 2.0
+# renamed its downloads to duckdb-cli-<os>-<arch>, which the shared aqua registry entry
+# doesn't know yet.
+[tools."github:duckdb/duckdb"]
+version = "2.0.1"
+
+[tools."github:duckdb/duckdb".platforms]
+macos-arm64 = { asset_pattern = "duckdb-cli-osx-arm64.tar.gz" }
+macos-x64 = { asset_pattern = "duckdb-cli-osx-amd64.tar.gz" }
+linux-x64 = { asset_pattern = "duckdb-cli-linux-amd64.tar.gz" }
+linux-arm64 = { asset_pattern = "duckdb-cli-linux-arm64.tar.gz" }
+windows-x64 = { asset_pattern = "duckdb-cli-windows-amd64.zip" }
