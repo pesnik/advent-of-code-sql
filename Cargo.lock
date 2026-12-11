@@ -143,6 +143,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "anyhow",
+ "aocsql-sql",
  "cbc",
  "duckdb",
  "html-escape",
@@ -159,6 +160,18 @@ dependencies = [
  "tempfile",
  "toml",
  "ureq",
+]
+
+[[package]]
+name = "aocsql-sql"
+version = "0.1.0"
+
+[[package]]
+name = "aocsql-web"
+version = "0.1.0"
+dependencies = [
+ "aocsql-sql",
+ "serde_json",
 ]
 
 [[package]]

@@ -5,3 +5,4 @@
 # Keep them local, or in a *private* git submodule at inputs/ (then delete this line).
 /inputs/
 /dist/
+/web/node_modules/

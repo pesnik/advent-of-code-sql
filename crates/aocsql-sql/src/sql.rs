@@ -12,6 +12,20 @@ pub struct Statement {
     pub text_offset: usize,
 }
 
+/// The 1-based line of `source` an engine error points at: the engine's own `LINE n:`
+/// when it reports one (DuckDB and PostgreSQL count from the start of the statement's
+/// text), else the statement's first line.
+pub fn error_line(source: &str, s: &Statement, msg: &str) -> usize {
+    let line_of = |offset: usize| source[..offset.min(source.len())].matches('\n').count() + 1;
+    msg.split("LINE ")
+        .skip(1)
+        .find_map(|rest| rest.split_once(':').and_then(|(n, _)| n.trim().parse::<usize>().ok()))
+        .filter(|&n| n >= 1)
+        .map(|n| line_of(s.text_offset) + n - 1)
+        .filter(|&l| l <= source.lines().count().max(1))
+        .unwrap_or_else(|| line_of(s.offset))
+}
+
 /// Split a SQL script into statements. Empty and comment-only statements are dropped.
 pub fn split_statements(src: &str) -> Vec<Statement> {
     split_inner(src).0

@@ -1,0 +1,16 @@
+{
+  "name": "aocsql-web",
+  "private": true,
+  "description": "aocsql in the browser: the aocsql UI on DuckDB-Wasm, published to GitHub Pages.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "1.33.1-dev57.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

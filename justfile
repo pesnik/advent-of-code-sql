@@ -47,3 +47,14 @@ progress:
 
 install:
     cargo install --path crates/aocsql --locked
+
+# The browser edition (GitHub Pages) into dist/web.
+web:
+    rustup target add wasm32-unknown-unknown
+    cargo build --locked -p aocsql-web --target wasm32-unknown-unknown --profile wasm
+    npm ci --prefix web --no-audit --no-fund
+    node web/build.mjs
+
+# Build, then serve the browser edition at http://127.0.0.1:8000
+web-serve: web
+    python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/web

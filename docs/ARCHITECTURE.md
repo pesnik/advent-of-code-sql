@@ -9,15 +9,21 @@
 │ workspace   aoc.toml, path conventions, DayId, unlock times           │
 │ runner      input → lib → setup → part; timing; determinism check;    │
 │             CTE pipeline inspection; recursive-CTE stepping           │
-│ lexer/sql/cte   dialect-agnostic SQL structure (no full parser)       │
 │ engine      trait Engine/Session · duckdb · sqlite · postgres · external│
-│ viz         results-as-grids                                          │
 │ meta        day.toml (public) · meta.toml (private) · submit guard    │
 │ aoc         adventofcode.com client: cached, throttled, identified    │
 │ history     every run in DuckDB                                       │
 │ git         provenance commits, change detection, hooks               │
 │ export      standalone .sql, zero-install HTML (DuckDB-Wasm)          │
-└───────────────────────────────────────────────────────────────────────┘
+└───────────────────────────────────┬───────────────────────────────────┘
+                                    │
+┌───────────────── aocsql-sql (no dependencies) ────────────────────────┐
+│ lexer/sql/cte   dialect-agnostic SQL structure (no full parser),      │
+│                 error lines, CTE probes, recursive-CTE step plans     │
+│ viz             results-as-grids                                      │
+└───────────────────────────────────┬───────────────────────────────────┘
+                                    │ also compiled to WebAssembly
+                         aocsql-web → web/ (browser edition, GitHub Pages)
 ```
 
 ## Design decisions
@@ -71,3 +77,24 @@ service), tries the sessions newest first, and saves the first the site accepts.
 cookie goes in only: no endpoint returns it, and status
 says only where it came from (`env` or `file`). Tests point the client at a local mock with
 `AOCSQL_AOC_BASE`; only then can the 5 s gap be shortened.
+
+## Browser edition
+
+`web/` publishes the same `index.html` to GitHub Pages with its API answered in the page
+(`web/src/main.js`) instead of by `aocsql ui`. The page sets `WEB` and routes `api()` there;
+the few things a web page can't do have their own branches in the UI (paste the input,
+submit on adventofcode.com and record the verdict, export/import instead of git).
+
+* **What SQL to run** comes from Rust: `aocsql-sql` compiled to WebAssembly as `aocsql-web`,
+  a C ABI with JSON in and out (no binding generator). Statement splitting, error lines, CTE
+  probes and recursive-CTE step plans are therefore identical to the native tool.
+* **Running it** is DuckDB-Wasm, pinned in `web/package-lock.json` and served from the site
+  itself (no CDN). The loops (input → lib → setup → part, inspect, step) mirror
+  `aocsql_core::runner`; values are rendered as the native runner renders them.
+* **Data** lives in IndexedDB on the user's device. Nothing is uploaded, which also keeps
+  inputs private as AoC asks.
+* **Security**: a Content-Security-Policy limits network access to the site and DuckDB's
+  extension host, so SQL can't read local files or send data elsewhere.
+* adventofcode.com can't be called from another site (no CORS; its session cookie is its
+  own), and relaying everyone's session through a server would be a liability, so there is
+  no sign-in in the browser edition.

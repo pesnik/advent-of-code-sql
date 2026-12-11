@@ -320,6 +320,9 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 .exform textarea.input { max-width: none; height: auto; min-height: 120px; padding: var(--s2) 10px; resize: vertical; font: var(--fs-sm)/1.45 var(--mono); }
 .exform .acts { grid-column: 2; display: flex; gap: var(--s2); align-items: center; }
 .exform .error { grid-column: 2; margin: 0; }
+.webinput { max-width: 860px; padding: var(--s4) 18px 40px; overflow: auto; }
+.webinput textarea.input { min-height: 260px; }
+.webinput > .hint { font-size: var(--fs-sm); margin: var(--s3) 0 0; }
 .enginerow { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); }
 .enginerow label { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); cursor: pointer; }
 .sub { color: var(--dim); font-size: var(--fs-sm); margin-top: var(--s2); display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
@@ -550,6 +553,8 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
 <script>
 "use strict";
 const TOKEN = "{{TOKEN}}";
+// The browser edition (web/) answers the API in the page itself; `aocsql ui` leaves this "0".
+const WEB = "{{WEB}}" === "1";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -570,6 +575,7 @@ const mac = navigator.platform.includes("Mac");
 const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("aocsql:" + k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem("aocsql:" + k, JSON.stringify(v)) };
 
 async function api(path, body) {
+  if (WEB) return (await window.aocsqlWebReady)(path, body);
   const r = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
     headers: { "X-Aocsql-Token": TOKEN, "Content-Type": "application/json" },
@@ -732,7 +738,10 @@ async function loadStatus() {
 }
 function renderAccount() {
   const el = $("#account"), a = S.aoc; el.innerHTML = "";
-  if (!a?.session) {
+  if (WEB) {
+    el.append(h("button", { class: "ident", onclick: openSettings, title: "Your data and settings" },
+      h("div", { class: "avatar" }, icon("star")), h("div", { class: "who" }, h("b", {}, "In this browser"), h("small", {}, "Saved on this device"))));
+  } else if (!a?.session) {
     el.append(h("button", { class: "ident", onclick: openConnect, title: "Sign in to adventofcode.com" },
       h("div", { class: "avatar off" }, "?"), h("div", { class: "who" }, h("b", {}, "Not signed in"), h("small", {}, "Sign in to adventofcode.com"))));
   } else {
@@ -831,6 +840,7 @@ function openConnect() {
   setTimeout(() => go.focus(), 30);
 }
 function openSettings() {
+  if (WEB) return openWebSettings();
   const a = S.aoc || {}, g = a.git || {};
   const sw = (on, disabled, fn) => { const b = h("button", { class: "switch" + (on ? " on" : ""), role: "switch", "aria-checked": String(on), disabled }); b.onclick = () => fn(!b.classList.contains("on")); return b; };
   const theme = $("#theme").cloneNode(true); theme.value = $("#theme").value;
@@ -875,7 +885,8 @@ function countdown(ms) {
 }
 function renderCalendar() {
   const el = $("#days"); if (!S.cal) return; el.innerHTML = "";
-  if (!S.aoc?.session) el.append(h("div", { class: "callout" }, h("p", {}, "Sign in to download inputs and puzzles and submit answers from here. It uses your browser's sign-in."),
+  if (WEB) { if (!S.cal.days.some(d => d.started)) el.append(h("div", { class: "callout" }, h("p", {}, "Runs entirely in your browser. Start a day, paste your input from adventofcode.com, write SQL."))); }
+  else if (!S.aoc?.session) el.append(h("div", { class: "callout" }, h("p", {}, "Sign in to download inputs and puzzles and submit answers from here. It uses your browser's sign-in."),
     h("button", { class: "btn sm primary", onclick: openConnect }, "Sign in")));
   const now = Date.now() + S.skew, next = S.cal.days.find(d => !d.unlocked);
   let stars = 0;
@@ -932,7 +943,8 @@ async function startDay(d) {
   if (r.fetched) {
     toast([r.input_lines != null ? `input: ${fmtN(r.input_lines)} lines` : null, ...(r.notes || [])].filter(Boolean).join(" · ") || "Ready", 4000);
     setView("puzzle"); refreshPuzzle();
-  } else toast(`Files created${r.reason ? " · " + r.reason : ""}`, 3500);
+  } else if (WEB) { setView("puzzle"); renderPuzzle(); toast("Day created · paste your input", 3500); }
+  else toast(`Files created${r.reason ? " · " + r.reason : ""}`, 3500);
 }
 function markActiveDay() { for (const d of $$(".day")) d.classList.toggle("active", d.dataset.key === dayKey()); }
 
@@ -963,6 +975,7 @@ function puzzleDoc(body) {
 function renderPuzzle() {
   const v = $("#view-puzzle"); v.innerHTML = "";
   if (!S.day) { v.append(h("div", { class: "empty-state" }, h("h3", {}, "No day selected"), h("p", {}, "Pick a day in the calendar."))); return; }
+  if (WEB) return renderWebInput(v);
   const r = S.puzzle, has = !!r?.html, connected = !!S.aoc?.session;
   const btn = h("button", { class: "btn sm", onclick: async () => {
     btn.disabled = true; btn.textContent = "Downloading…";
@@ -980,6 +993,40 @@ function renderPuzzle() {
     h("p", {}, connected ? "Download the puzzle to read it here. Part 2 appears after you solve part 1." : "Sign in to read the puzzle here.")));
 }
 
+// Browser edition: the puzzle stays on adventofcode.com; the input is pasted here.
+async function renderWebInput(v) {
+  const d = S.day, key = dayKey();
+  const saved = await api("web/input-text", { year: d.year, day: d.day });
+  if (key !== dayKey() || !saved.ok) return;
+  const hasInput = saved.input != null;
+  const title = h("input", { class: "input", value: d.title || "", placeholder: "e.g. Dusty Shed", spellcheck: "false" });
+  const input = h("textarea", { class: "input", spellcheck: "false", placeholder: "Open “Your input ↗”, select all, copy, and paste it here." });
+  input.value = saved.input ?? "";
+  const status = h("span", { class: "hint" }, hasInput ? "Saved in this browser." : "Not added yet.");
+  const err = h("div", { class: "error", hidden: true });
+  const save = async () => {
+    const res = await api("web/input", { year: d.year, day: d.day, input: input.value, title: title.value });
+    if (!res.ok) { err.hidden = false; err.textContent = res.error; return; }
+    err.hidden = true;
+    toast(res.lines ? `input saved · ${fmtN(res.lines)} lines` : "input removed");
+    await selectDay(d.year, d.day, true); await loadCalendar(d.year);
+    if (res.lines && !LS.get("input:" + dayKey(), null)) { S.input = "input"; $("#input").value = "input"; run(); }
+  };
+  v.append(h("div", { class: "puzzle-bar" }, h("span", { class: "hint" }, "The puzzle is on adventofcode.com"), h("span", { class: "spacer" }),
+    h("a", { class: "btn sm", href: d.url, target: "_blank", rel: "noopener noreferrer" }, "Puzzle ↗"),
+    h("a", { class: "btn sm", href: d.url + "/input", target: "_blank", rel: "noopener noreferrer" }, "Your input ↗")));
+  v.append(h("div", { class: "webinput" },
+    h("div", { class: "excard" },
+      h("div", { class: "hd" }, h("b", {}, "This day"), h("span", { class: "spacer" }), status),
+      h("div", { class: "exform" },
+        h("span", {}, "title"), title,
+        h("span", { class: "top" }, "your input"), input,
+        err,
+        h("div", { class: "acts" }, h("button", { class: "btn sm primary", onclick: save }, "Save"),
+          h("span", { class: "hint" }, "Stays in this browser; never uploaded.")))),
+    h("p", { class: "hint" }, "Add the puzzle's example in Tests → Examples, so it's checked before your input.")));
+}
+
 // ---------------------------------------------------------------- welcome
 function renderWelcome() {
   const v = $("#view-result"); v.innerHTML = "";
@@ -992,8 +1039,13 @@ function renderWelcome() {
     h("div", { class: "lbl" }, h("b", {}, title), h("small", {}, sub)), done ? null : action);
   v.append(h("div", { class: "welcome" },
     h("h2", {}, "Advent of Code, in SQL"),
-    h("p", {}, "Everything runs locally on pinned engines. You write SQL; aocsql does the rest."),
-    h("div", { class: "checklist" },
+    h("p", {}, WEB ? "Runs entirely in your browser, on DuckDB compiled to WebAssembly. Nothing is uploaded." : "Everything runs locally on pinned engines. You write SQL; aocsql does the rest."),
+    WEB ? h("div", { class: "checklist" },
+      check(true, "Ready in this browser", "Your work is saved on this device. Export it from Settings."),
+      check(anyStarted, "Start a day", "Pick an open day in the calendar on the left"),
+      check(false, "Paste your input", "From adventofcode.com, in the Puzzle tab"),
+      check(false, "Write SQL, submit on adventofcode.com", "Results update as you type. Your answer is copied for you; then record whether it was right."))
+    : h("div", { class: "checklist" },
       check(true, "Workspace ready", S.meta.workspace),
       check(connected, "Sign in to adventofcode.com", connected ? (S.aoc.user || "signed in") : "Uses your browser's sign-in; downloads inputs and puzzles, submits answers",
         h("button", { class: "btn sm primary", onclick: openConnect }, "Sign in")),
@@ -1117,7 +1169,12 @@ function submitBlock(r) {
   const real = r.input === "input", unsolved = r.verdict === "unknown" && r.answer != null;
   if (real && unsolved && st.state !== "done") {
     const box = h("div", { class: "submit" });
-    if (!S.aoc?.session) box.append(h("button", { class: "btn sm", onclick: openConnect }, "Sign in to submit"));
+    if (WEB && st.state === "idle") box.append(h("button", { class: "btn sm primary", onclick: () => doSubmit(r, key) }, icon("star"), "Copy answer and submit on adventofcode.com"));
+    else if (WEB && st.state === "ask") box.append(h("span", { class: "hint" }, "Did adventofcode.com accept ", h("code", {}, r.answer), "?"),
+      h("button", { class: "btn sm primary", onclick: () => recordWeb(r, key, true) }, "Yes, it's right"),
+      ...["too high", "too low", null].map(hint => h("button", { class: "btn sm", onclick: () => recordWeb(r, key, false, hint) }, hint ? `No, ${hint}` : "No")),
+      h("button", { class: "btn sm ghost", onclick: () => { S.sub[key] = { state: "idle" }; renderResult(r); } }, "Cancel"));
+    else if (!S.aoc?.session) box.append(h("button", { class: "btn sm", onclick: openConnect }, "Sign in to submit"));
     else if (st.state === "idle") box.append(h("button", { class: "btn sm primary", onclick: () => { S.sub[key] = { state: "confirm" }; renderResult(r); } }, icon("star"), `Submit part ${S.part}`));
     else if (st.state === "confirm") box.append(h("span", { class: "hint" }, "Send ", h("code", {}, r.answer), " to adventofcode.com?"),
       h("button", { class: "btn sm primary", onclick: () => doSubmit(r, key) }, "Submit"),
@@ -1129,6 +1186,15 @@ function submitBlock(r) {
   }
   if (st.outcome) wrap.append(outcomeBlock(st.outcome, r, key));
   return wrap;
+}
+async function recordWeb(r, key, correct, hint = null) {
+  const part = S.part, day = S.day;
+  await api("web/record", { year: day.year, day: day.day, part, answer: r.answer, correct, hint });
+  S.sub[key] = { state: correct ? "done" : "idle", outcome: correct
+    ? { kind: "good", text: `Correct! Part ${part} is solved.`, next: part === 1, part }
+    : { kind: "bad", text: `Recorded as wrong${hint ? ` (${hint})` : ""}. aocsql won't let you send it again${hint ? ", or anything beyond it" : ""}.` } };
+  if (correct) { await loadCalendar(day.year); await selectDay(day.year, day.day, true); }
+  renderResult(r);
 }
 function outcomeBlock(o, r, key) {
   const box = h("div", { class: "outcome " + o.kind }, o.kind === "good" ? h("span", { class: "pop" }, icon("star")) : null, h("span", { class: "grow" }, o.text));
@@ -1142,6 +1208,41 @@ function outcomeBlock(o, r, key) {
     renderResult(S.lastRun);
   } }, "Commit"));
   return box;
+}
+function openWebSettings(confirmClear = false) {
+  const theme = $("#theme").cloneNode(true); theme.value = $("#theme").value;
+  theme.addEventListener("change", e => { $("#theme").value = e.target.value; $("#theme").dispatchEvent(new Event("change")); });
+  const file = h("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: async e => {
+    const f = e.target.files[0]; if (!f) return;
+    let data; try { data = JSON.parse(await f.text()); } catch { return toast("That file isn't JSON", 4000); }
+    const r = await api("web/import", { data });
+    if (!r.ok) return toast(r.error, 5000);
+    toast(`imported ${r.days} day${r.days === 1 ? "" : "s"}`); dlg.close(); await loadCalendar(); renderCalendar();
+  } });
+  const exportData = async () => {
+    const r = await api("web/export");
+    const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 1)], { type: "application/json" })), download: `aocsql-${new Date().toISOString().slice(0, 10)}.json` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  dialog("Settings", [
+    h("div", { class: "sec" }, "Your data"),
+    h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, "Stored in this browser"),
+        h("small", {}, "Solutions, inputs, examples and answers live on this device only. Export them to keep a copy or move to another browser.")),
+      h("span", { style: "display:flex;gap:var(--s2)" }, h("button", { class: "btn sm", onclick: exportData }, "Export"), h("button", { class: "btn sm", onclick: () => file.click() }, "Import"), file)),
+    h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, "Clear everything"), h("small", {}, "Deletes every day from this browser. Export first if you want a copy.")),
+      confirmClear ? h("span", { style: "display:flex;gap:var(--s2)" },
+          h("button", { class: "btn sm", onclick: async () => { await api("web/clear"); dlg.close(); location.hash = ""; LS.set("day", null); location.reload(); } }, "Delete all"),
+          h("button", { class: "btn sm ghost", onclick: () => openWebSettings(false) }, "Cancel"))
+        : h("button", { class: "btn sm", onclick: () => openWebSettings(true) }, "Clear…")),
+    h("div", { class: "sec" }, "Appearance"),
+    h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, "Theme"), h("small", {}, "Remembered in this browser.")), h("label", { class: "field" }, theme)),
+    h("div", { class: "sec" }, "Desktop app"),
+    h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, "Want more?"),
+        h("small", {}, "The aocsql app signs in to adventofcode.com, downloads inputs and puzzles, submits for you, commits to git, and adds SQLite and PostgreSQL.")),
+      h("a", { class: "btn sm", href: "https://github.com/pesnik/advent-of-code-sql#install", target: "_blank", rel: "noopener noreferrer" }, "Install ↗")),
+    h("div", { class: "sec" }, "About"),
+    h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, `aocsql v${S.meta.version}, browser edition`), h("small", {}, S.versions?.duckdb || "DuckDB-Wasm"))),
+  ]);
 }
 async function doSubmit(r, key, skipExamples = false) {
   const part = S.part, day = S.day, answer = r.answer;
@@ -1158,6 +1259,16 @@ async function doSubmit(r, key, skipExamples = false) {
         return;
       }
     }
+  }
+  if (WEB) {
+    // A web page can't submit for you: check what's known, copy the answer, open the puzzle.
+    const g = await api("web/guard", { year: day.year, day: day.day, part, answer });
+    if (g.status === "known") { set({ state: "idle", outcome: { kind: g.matches ? "good" : "warn", text: g.matches ? "Already solved, and this answer matches." : "Already solved with a different answer." } }); return; }
+    if (g.status === "blocked") { set({ state: "idle", outcome: { kind: "warn", text: `Not submitted: ${g.reason}.` } }); return; }
+    try { await navigator.clipboard.writeText(answer); } catch { /* the answer is shown; copy it by hand */ }
+    window.open(day.url + "#part" + part, "_blank", "noopener");
+    set({ state: "ask", outcome: { kind: "warn", text: `${answer} is copied. Paste it into the answer box on adventofcode.com, then come back.` } });
+    return;
   }
   set({ msg: "Submitting to adventofcode.com…" });
   let s; try { s = await api("aoc/submit", { year: day.year, day: day.day, part, answer, engine: S.engine, engine_version: r.engine, solve_ms: r.timing.solve }); }
@@ -1508,6 +1619,7 @@ async function afterExampleChange() {
 }
 function engineSection(active) {
   const box = h("div");
+  if (S.meta.engines.length < 2) return box;
   box.append(h("div", { class: "tsec" }, h("h5", {}, "Engines"), h("span", { class: "hint" }, "Tests run on the engines switched on here (engines in day.toml).")));
   box.append(h("div", { class: "enginerow" }, S.meta.engines.map(en => {
     const on = active.includes(en);

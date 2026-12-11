@@ -2,7 +2,7 @@
 //! as pictures. Most AoC puzzles are grids; seeing the relation as a map (and, with
 //! the stepper, frame by frame) beats staring at coordinate rows.
 
-use crate::engine::QueryResult;
+use crate::QueryResult;
 
 const ROW_NAMES: &[&str] = &["r", "row", "y", "i"];
 const COL_NAMES: &[&str] = &["c", "col", "x", "j"];

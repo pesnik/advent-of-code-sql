@@ -1,0 +1,10 @@
+[package]
+name = "aocsql-sql"
+description = "The SQL side of aocsql: statement splitting, CTE analysis and stepping, grid rendering. Pure Rust, no dependencies, so it also runs in the browser (WebAssembly)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

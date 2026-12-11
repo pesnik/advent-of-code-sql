@@ -19,20 +19,7 @@ pub mod sqlite;
 
 pub const BUILTIN: &[&str] = &["duckdb", "postgres", "sqlite"];
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct QueryResult {
-    pub columns: Vec<String>,
-    /// Text rendering of each value; None is SQL NULL.
-    pub rows: Vec<Vec<Option<String>>>,
-    /// True when more rows existed than were fetched.
-    pub truncated: bool,
-}
-
-impl QueryResult {
-    pub fn scalar(&self) -> Option<&str> {
-        self.rows.first().and_then(|r| r.first()).and_then(|v| v.as_deref())
-    }
-}
+pub use aocsql_sql::QueryResult;
 
 /// The puzzle input as seen by SQL: `input(lineno, line)` and `input_raw(content)`.
 #[derive(Debug, Clone)]

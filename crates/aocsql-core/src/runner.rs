@@ -28,10 +28,6 @@ impl SqlFile {
         SqlFile { path: path.to_path_buf(), source, statements }
     }
 
-    fn line_of(&self, offset: usize) -> usize {
-        self.source[..offset.min(self.source.len())].matches('\n').count() + 1
-    }
-
     fn run_all(&self, session: &mut dyn Session, ws: &Workspace) -> Result<()> {
         for s in &self.statements {
             session.execute(&s.text).map_err(|e| self.located(ws, s, e))?;
@@ -46,16 +42,8 @@ impl SqlFile {
         anyhow!("{}:{}: {msg}", rel.display(), self.error_line(s, &msg))
     }
 
-    /// The engine's own position when it reports one (DuckDB/Postgres `LINE n:` counts
-    /// from the start of the statement text), else the statement's first line.
     fn error_line(&self, s: &Statement, msg: &str) -> usize {
-        msg.split("LINE ")
-            .skip(1)
-            .find_map(|rest| rest.split_once(':').and_then(|(n, _)| n.trim().parse::<usize>().ok()))
-            .filter(|&n| n >= 1)
-            .map(|n| self.line_of(s.text_offset) + n - 1)
-            .filter(|&l| l <= self.source.lines().count().max(1))
-            .unwrap_or_else(|| self.line_of(s.offset))
+        crate::sql::error_line(&self.source, s, msg)
     }
 }
 
