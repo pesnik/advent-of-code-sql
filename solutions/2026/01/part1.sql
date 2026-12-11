@@ -8,9 +8,16 @@
 -- Loop   : aocsql watch 2026 1    Debug: aocsql inspect 2026 1 -p 1
 
 WITH parsed AS (
-    SELECT lineno, line
+    SELECT lineno, cast(line as double) as line
     FROM input
+),
+ordered AS (
+    SELECT count(line) as occur, line AS answer
+    FROM parsed
+    GROUP BY line
+    ORDER BY occur desc 
+    LIMIT 3
 )
-
-SELECT count(*) AS answer
-FROM parsed;
+SELECT product(answer) as answer
+FROM ordered
+;
