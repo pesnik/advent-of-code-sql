@@ -43,7 +43,9 @@ pub struct Scan {
 #[derive(Clone, Copy)]
 enum Kind {
     Firefox,
-    /// Keychain service on macOS, secret-service `application` on Linux.
+    /// Keychain service on macOS, secret-service `application` on Linux. (Windows lists no
+    /// Chromium browser: it encrypts their cookies against other apps.)
+    #[cfg_attr(windows, allow(dead_code))]
     Chromium {
         keychain: &'static str,
         secret_app: &'static str,
@@ -57,6 +59,7 @@ struct Browser {
     roots: &'static [&'static str],
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 const fn chromium(keychain: &'static str, secret_app: &'static str) -> Kind {
     Kind::Chromium { keychain, secret_app }
 }
@@ -352,6 +355,7 @@ fn decrypt(blob: &[u8], key: &[u8], strip_host_hash: bool) -> Result<String> {
 }
 
 /// The AES key a Chromium browser derives from its stored password.
+#[cfg_attr(windows, allow(dead_code))]
 fn derive_key(password: &[u8], iterations: u32) -> [u8; 16] {
     let mut key = [0u8; 16];
     pbkdf2::pbkdf2_hmac::<sha1::Sha1>(password, b"saltysalt", iterations, &mut key);
@@ -429,9 +433,14 @@ impl PrivateDir {
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));
-        let mut b = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        let b = {
+            let mut b = std::fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+            b
+        };
+        #[cfg(not(unix))]
+        let b = std::fs::DirBuilder::new();
         b.create(&dir).context("could not create a private temporary directory")?;
         Ok(PrivateDir(dir))
     }
