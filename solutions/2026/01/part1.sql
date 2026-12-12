@@ -19,5 +19,4 @@ ordered AS (
     LIMIT 3
 )
 SELECT product(answer) as answer
-FROM ordered
-;
+FROM ordered;
