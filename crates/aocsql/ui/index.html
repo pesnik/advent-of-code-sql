@@ -15,6 +15,9 @@
     try { if (JSON.parse(localStorage.getItem("aocsql:rail"))) document.documentElement.classList.add("rail"); } catch {}
     // Fonts the user picked in Settings (stack strings), if any.
     for (const k of ["mono", "sans"]) { try { const f = JSON.parse(localStorage.getItem("aocsql:font-" + k)); if (f) document.documentElement.style.setProperty("--" + k, f); } catch {} }
+    // Text sizes: editor px (line height follows), interface scale.
+    try { const n = +JSON.parse(localStorage.getItem("aocsql:size-code")); if (n >= 10 && n <= 24) { const s = document.documentElement.style; s.setProperty("--code-fs", n + "px"); s.setProperty("--lh", Math.round(n * 1.55) + "px"); } } catch {}
+    try { const u = +JSON.parse(localStorage.getItem("aocsql:size-ui")); if (u >= .8 && u <= 1.4) document.documentElement.style.setProperty("--ui", u); } catch {}
   })();
 </script>
 <style>
@@ -25,11 +28,11 @@
 :root {
   --mono: "Maple Mono NF", "Maple Mono", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
-  --lh: 20px; --pad: 12px;
+  --ui: 1; --code-fs: 13px; --lh: 20px; --pad: 12px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
-  --ctl: 28px; --ctl-sm: 24px;
+  --ctl: calc(28px * var(--ui)); --ctl-sm: calc(24px * var(--ui));
   --r1: 4px; --r2: 7px; --r3: 10px;
-  --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-lg: 14px; --fs-xl: 20px;
+  --fs-xs: calc(11px * var(--ui)); --fs-sm: calc(12px * var(--ui)); --fs-md: calc(13px * var(--ui)); --fs-lg: calc(14px * var(--ui)); --fs-xl: calc(20px * var(--ui));
   --ease: .12s ease;
   --fn-weight: 400; --com-style: italic;
 }
@@ -290,11 +293,11 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 
 /* ============================================================== editor */
 .editor { flex: 1; display: flex; min-height: 0; background: var(--bg); position: relative; }
-.gutter { width: 46px; flex: none; overflow: hidden; padding: var(--pad) 0; text-align: right; color: var(--linenr); font: 12.5px/var(--lh) var(--mono); user-select: none; border-right: 1px solid var(--line); }
+.gutter { width: 46px; flex: none; overflow: hidden; padding: var(--pad) 0; text-align: right; color: var(--linenr); font: calc(var(--code-fs) - .5px)/var(--lh) var(--mono); user-select: none; border-right: 1px solid var(--line); }
 .gutter div { padding-right: 10px; height: var(--lh); }
 .gutter div.err { color: var(--on-acc); background: var(--err); }
 .code { position: relative; flex: 1; min-width: 0; }
-.code pre, .code textarea { position: absolute; inset: 0; margin: 0; padding: var(--pad) var(--pad) 40vh; font: var(--fs-md)/var(--lh) var(--mono); tab-size: 4; white-space: pre; overflow: auto; border: 0; }
+.code pre, .code textarea { position: absolute; inset: 0; margin: 0; padding: var(--pad) var(--pad) 40vh; font: var(--code-fs)/var(--lh) var(--mono); tab-size: 4; white-space: pre; overflow: auto; border: 0; }
 /* The highlighted text sits above the (transparent) textarea, so the selection is painted
    under the characters, as in a real editor, instead of over them. */
 .code pre { pointer-events: none; color: var(--code); overflow: hidden; z-index: 1; }
@@ -302,6 +305,16 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 .code textarea { background: transparent; color: transparent; caret-color: var(--acc); resize: none; outline: none; }
 .code textarea::selection { background: var(--sel); color: transparent; }
 .code textarea::placeholder { color: var(--faint); }
+/* Vim keys: a block cursor (the character under it is selected) in normal mode, a bar while inserting. */
+.code textarea.vim:not(.vim-i) { caret-shape: block; }
+.code textarea.vim-sel { caret-color: transparent; } /* a character is selected: that is the cursor */
+.code textarea.vim:not(.vim-i):not(.vim-v)::selection { background: color-mix(in srgb, var(--acc) 55%, transparent); }
+.vimpill { display: inline-flex; align-items: center; gap: 8px; padding: 1px 8px; border-radius: 4px; background: var(--acc-soft); color: var(--acc); font: 600 var(--fs-xs)/1.5 var(--mono); letter-spacing: .4px; white-space: nowrap; }
+.vimpill[hidden] { display: none; }
+.vimpill.i { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.vimpill.v, .vimpill.V { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.vimpill.c { background: var(--panel2); color: var(--text); }
+.vimpill small { font: 400 var(--fs-xs)/1 var(--mono); color: var(--dim); letter-spacing: 0; }
 .errband { position: absolute; left: 0; right: 0; height: var(--lh); background: var(--err-soft); border-left: 2px solid var(--err); pointer-events: none; display: none; }
 .hk { color: var(--sx-kw); }
 .hf { color: var(--sx-fn); font-weight: var(--fn-weight); }
@@ -530,6 +543,34 @@ a.btn.ghost:hover { color: var(--text); }
 #view-puzzle:not([hidden]) { display: flex; flex-direction: column; padding: 0; }
 .puzzle-bar { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: var(--s2) 18px; border-bottom: 1px solid var(--line); flex: none; }
 .puzzle-bar .hint { font-size: var(--fs-sm); }
+/* The reader's toolbar: one quiet row. Status on the left, tools on the right. */
+.puzzle-bar.reader { min-height: 0; height: calc(var(--ctl-sm) + 16px); padding: 0 var(--s3) 0 18px; container-type: inline-size; }
+.pz-status, .pz-tip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--faint); font-size: var(--fs-sm); white-space: nowrap; }
+.pz-status { cursor: default; }
+.pz-status svg { width: 12px; height: 12px; flex: none; }
+.pz-tip svg { width: 13px; height: 13px; flex: none; color: var(--warn); }
+.pz-sep { width: 1px; height: 16px; flex: none; margin: 0 var(--s1); background: var(--line2); }
+.pz-size { display: inline-flex; align-items: stretch; flex: none; height: var(--ctl-sm); border: 1px solid var(--line2); border-radius: var(--r2); background: var(--panel2); overflow: hidden; transition: border-color var(--ease); }
+.pz-size:hover { border-color: var(--line3); }
+.pz-size button { border: 0; background: transparent; color: var(--dim); display: grid; place-items: center; min-width: 28px; padding: 0; line-height: 1; transition: background var(--ease), color var(--ease); }
+.pz-size button:hover { background: var(--hover); color: var(--text); }
+.pz-size button:disabled { opacity: .3; pointer-events: none; }
+.pz-size .a-sm, .pz-size .a-lg { font: 600 calc(11px * var(--ui))/1 var(--sans); }
+.pz-size .a-lg { font-size: calc(16px * var(--ui)); }
+.pz-size .pz-val { min-width: 34px; border-left: 1px solid var(--line2); border-right: 1px solid var(--line2); font: 500 var(--fs-xs)/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); }
+.pz-chip { display: inline-flex; align-items: center; gap: 7px; height: var(--ctl-sm); padding: 0 7px 0 var(--s2); border: 1px solid var(--line2); border-radius: 999px; background: transparent; color: var(--dim); font-size: var(--fs-sm); white-space: nowrap; transition: all var(--ease); }
+.pz-chip:hover { border-color: var(--line3); color: var(--text); background: var(--panel2); }
+.pz-chip .dots { display: inline-flex; }
+.pz-chip .dots i { width: 9px; height: 9px; margin-left: -3px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--bg); }
+.pz-chip .dots i:first-child { margin-left: 0; }
+.pz-chip .x { font-size: 9px; opacity: .5; }
+.pz-chip:hover .x { opacity: 1; }
+.pz-chip.arm { color: var(--err); border-color: var(--err-line); background: var(--err-soft); }
+.spin svg { animation: pzspin .8s linear infinite; }
+@keyframes pzspin { to { transform: rotate(360deg); } }
+@container (max-width: 560px) { .pz-tip .pz-lbl { display: none; } }
+@container (max-width: 420px) { .pz-status .pz-lbl { display: none; } }
+@container (max-width: 360px) { .pz-chip .pz-n { display: none; } }
 #view-puzzle iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
 .empty-state { margin: auto; max-width: 380px; padding: var(--s5); text-align: center; color: var(--dim); }
 .empty-state h3 { margin: 0 0 var(--s2); color: var(--text); font-size: var(--fs-lg); font-weight: 600; }
@@ -565,6 +606,7 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
    (SQL | Output in the bottom bar), the header wraps onto two rows. */
 @media (max-width: 760px) {
   .mobile-only { display: inline-flex !important; }
+  .pz-tip { display: none; }
   body { height: 100dvh; grid-template: auto minmax(0, 1fr) calc(48px + env(safe-area-inset-bottom)) / minmax(0, 1fr); grid-template-areas: "top" "main" "status"; }
   header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s1); }
   header::before { content: ""; order: 4; flex-basis: 100%; height: 0; }
@@ -677,7 +719,7 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
 
 <footer>
   <div class="seg mobile-only" id="paneSeg" role="tablist"><button data-pane="code" role="tab">SQL</button><button data-pane="out" role="tab">Output</button></div>
-  <span id="stEngine"></span><span id="stFile"></span><span id="stRun"></span>
+  <span id="stVim" class="vimpill" hidden></span><span id="stEngine"></span><span id="stFile"></span><span id="stRun"></span>
   <span class="spacer"></span>
   <span id="keys"></span>
   <label class="theme-pick" title="Theme"><span class="sw" id="themeSwatch"><i></i><i></i><i></i><i></i></span><select id="theme"></select></label>
@@ -774,12 +816,13 @@ function renderEditor() {
   }
   syncScroll();
 }
+const lineH = () => parseFloat(getComputedStyle(ta).lineHeight) || 20;
 function syncScroll() {
   // Move the highlighted text with the textarea's exact scroll offset. (Scrolling the <pre>
   // itself can clamp short of the textarea, whose scroll range also counts its end padding.)
   if (hl.firstChild) hl.firstChild.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
   gutter.scrollTop = ta.scrollTop;
-  if (errLine) { errband.style.display = "block"; errband.style.top = (12 + (errLine - 1) * 20 - ta.scrollTop) + "px"; }
+  if (errLine) { errband.style.display = "block"; errband.style.top = (12 + (errLine - 1) * lineH() - ta.scrollTop) + "px"; }
   else errband.style.display = "none";
 }
 function setErrorLine(msg) {
@@ -788,6 +831,518 @@ function setErrorLine(msg) {
   if (m && m[1].split("/").pop() === S.names[S.file]) errLine = +m[2];
   gutter.dataset.err = "x"; renderEditor();
 }
+
+// ---------------------------------------------------------------- vim keys (optional, Settings)
+// <vim>
+// A small Vim for the SQL editor: normal / insert / visual (v, V) modes, counts, operators (d c y > <)
+// with motions and text objects, one unnamed register, dot repeat, / search and a few : commands.
+// `ed` is the editor it drives: text(), sel(), setSel(a, b), replace(from, to, s), undo(), redo(),
+// reveal(i, how), pageLines(), save(), comment(a, b), onStatus().
+function makeVim(ed) {
+  const V = { enabled: false, mode: "n", cur: 0, anchor: 0, want: 0, keys: "", reg: { t: "", line: false },
+    last: null, find: null, search: null, cmd: null, ins: null, msg: "", replaying: false };
+  const INC = { inc: true };
+  const CR = "\r", BS = "\b", CR_ = "\u0012", CD = "\u0004", CU = "\u0015"; // Enter, Backspace, Ctrl-r, Ctrl-d, Ctrl-u
+  const T = () => ed.text();
+  const cls = (c, big) => !c || /\s/.test(c) ? 0 : big ? 1 : /\w/.test(c) ? 1 : 2;
+  const ls = i => i <= 0 ? 0 : T().lastIndexOf("\n", i - 1) + 1;
+  const le = i => { const j = T().indexOf("\n", i); return j < 0 ? T().length : j; };
+  const lineNo = i => { const t = T(); let n = 0; for (let j = t.indexOf("\n"); j >= 0 && j < i; j = t.indexOf("\n", j + 1)) n++; return n; };
+  const nLines = () => { const t = T(); return t.split("\n").length - (t.endsWith("\n") ? 1 : 0); }; // a final newline ends a line
+  const lineAt = n => { const t = T(); let s = 0; while (n-- > 0) { const j = t.indexOf("\n", s); if (j < 0) return -1; s = j + 1; } return s; };
+  const firstNB = i => { const t = T(), e = le(i); let j = ls(i); while (j < e && /[ \t]/.test(t[j])) j++; return j; };
+  const indentOf = i => /^[ \t]*/.exec(T().slice(ls(i), le(i)))[0];
+  const clamp = i => {
+    const t = T(), n = t.length; i = Math.max(0, Math.min(i, n));
+    if (i === n) return n === 0 || t[n - 1] === "\n" ? n : n - 1;
+    return t[i] === "\n" && ls(i) !== i ? i - 1 : i;
+  };
+  const col = i => i - ls(i);
+  const setCur = i => { V.cur = clamp(i); };
+
+  function expected() {
+    const t = T();
+    if (V.mode === "v") { const a = Math.min(V.anchor, V.cur), b = Math.max(V.anchor, V.cur); return [a, Math.min(t.length, b + 1)]; }
+    if (V.mode === "V") return [ls(Math.min(V.anchor, V.cur)), Math.min(t.length, le(Math.max(V.anchor, V.cur)) + 1)];
+    return [V.cur, V.cur < t.length && t[V.cur] !== "\n" ? V.cur + 1 : V.cur];
+  }
+  function show() {
+    if (V.mode !== "i") { const [a, b] = expected(); ed.setSel(a, b); ed.reveal(V.cur); }
+    ed.onStatus(V);
+  }
+
+  // ---- searching
+  const searchRe = s => {
+    let re; try { re = new RegExp(s.src, "g" + (/[A-Z]/.test(s.src) || s.word ? "" : "i")); } catch { re = new RegExp(s.src.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"); }
+    return re;
+  };
+  function searchFrom(pos, dir) {
+    if (!V.search) return -1;
+    const re = searchRe(V.search), t = T(); let m, all = [];
+    while ((m = re.exec(t))) { all.push(m.index); if (m[0] === "") re.lastIndex++; }
+    if (!all.length) return -1;
+    if (dir > 0) return all.find(i => i > pos) ?? all[0];
+    return [...all].reverse().find(i => i < pos) ?? all[all.length - 1];
+  }
+
+  // ---- motions: {to, incl, line} or null
+  function findMot(k, ch, n, op, rep) {
+    const t = T(), c = V.cur, s = ls(c), e = le(c); let i = c;
+    if (k === "f" || k === "t") {
+      for (let r = 0; r < n; r++) {
+        const from = i + 1 + (rep && k === "t" && r === 0 && t[i + 1] === ch ? 1 : 0), j = t.indexOf(ch, from);
+        if (j < 0 || j >= e) return null; i = j;
+      }
+      return { to: k === "t" ? i - 1 : i, incl: true };
+    }
+    for (let r = 0; r < n; r++) {
+      const from = i - 1 - (rep && k === "T" && r === 0 && i - 1 >= s && t[i - 1] === ch ? 1 : 0), j = from < s ? -1 : t.lastIndexOf(ch, from);
+      if (j < s) return null; i = j;
+    }
+    return { to: k === "T" ? i + 1 : i };
+  }
+  function colAt(s, op) { return Math.min(s + (V.want === Infinity ? 1e9 : V.want), Math.max(s, le(s) - (op ? 0 : 1))); }
+  function mot(k, cnt, arg, op) {
+    const t = T(), len = t.length, c = V.cur, n = cnt || 1;
+    switch (k) {
+      case "h": case BS: return { to: Math.max(ls(c), c - n) };
+      case "l": case " ": return { to: Math.min(c + n, op ? le(c) : Math.max(ls(c), le(c) - 1)) };
+      case "j": case "k": case CR: case "+": case "-": {
+        const down = k === "j" || k === CR || k === "+"; let s = ls(c);
+        for (let i = 0; i < n; i++) {
+          if (down) { const e = le(s); if (e + 1 >= len) { if (i) break; return null; } s = e + 1; }
+          else { if (s === 0) { if (i) break; return null; } s = ls(s - 1); }
+        }
+        return { to: k === "j" || k === "k" ? colAt(s, op) : firstNB(s), line: true };
+      }
+      case "0": return { to: ls(c) };
+      case "^": case "_": return { to: firstNB(c) };
+      case "$": {
+        let s = ls(c); for (let i = 1; i < n; i++) { const e = le(s); if (e + 1 >= len) break; s = e + 1; }
+        const e = le(s); return e > s ? { to: e - 1, incl: true } : { to: s };
+      }
+      case "w": case "W": {
+        const big = k === "W"; let i = c;
+        for (let r = 0; r < n; r++) {
+          const start = i, c0 = cls(t[i], big);
+          if (i < len && c0) while (i < len && cls(t[i], big) === c0) i++;
+          while (i < len && cls(t[i], big) === 0) { if (i > start && t[i] === "\n" && ls(i) === i) break; i++; }
+        }
+        return { to: i };
+      }
+      case "b": case "B": {
+        const big = k === "B"; let i = c;
+        for (let r = 0; r < n; r++) {
+          if (i > 0) i--;
+          while (i > 0 && cls(t[i], big) === 0) { if (t[i] === "\n" && ls(i) === i) break; i--; }
+          const c0 = cls(t[i], big); if (c0) while (i > 0 && cls(t[i - 1], big) === c0) i--;
+        }
+        return { to: i };
+      }
+      case "e": case "E": case "ce": case "cE": {
+        const big = k === "E" || k === "cE"; let i = c;
+        for (let r = 0; r < n; r++) {
+          if (!(r === 0 && k[0] === "c")) { if (i < len) i++; while (i < len && cls(t[i], big) === 0) i++; }
+          const c0 = cls(t[i], big); if (c0) while (i + 1 < len && cls(t[i + 1], big) === c0) i++;
+        }
+        return { to: Math.min(i, Math.max(0, len - 1)), incl: true };
+      }
+      case "f": case "F": case "t": case "T": if (arg === undefined) return null; V.find = { k, arg }; return findMot(k, arg, n, op);
+      case ";": case ",": {
+        const f = V.find; if (!f) return null;
+        const kk = k === "," ? (f.k === f.k.toLowerCase() ? f.k.toUpperCase() : f.k.toLowerCase()) : f.k;
+        return findMot(kk, f.arg, n, op, true);
+      }
+      case "%": {
+        const pairs = "()[]{}", e = le(c); let i = c; while (i < e && !pairs.includes(t[i])) i++;
+        if (i >= e) return null;
+        const p = pairs.indexOf(t[i]), open = p % 2 === 0, o = t[i], q = pairs[open ? p + 1 : p - 1]; let d = 0;
+        for (let j = i; open ? j < len : j >= 0; j += open ? 1 : -1) { if (t[j] === o) d++; else if (t[j] === q && --d === 0) return { to: j, incl: true }; }
+        return null;
+      }
+      case "}": case "{": {
+        const L = t.split("\n"), blank = s => !s.trim(); let i = lineNo(c);
+        for (let r = 0; r < n; r++) {
+          const d = k === "}" ? 1 : -1;
+          while (i + d >= 0 && i + d < L.length && blank(L[i])) i += d;
+          while (i + d >= 0 && i + d < L.length && !blank(L[i])) i += d;
+        }
+        const s = lineAt(i); return { to: blank(L[i]) || k === "{" ? s : len };
+      }
+      case "gg": case "G": {
+        const last = nLines() - 1, ln = cnt ? Math.min(cnt - 1, last) : k === "gg" ? 0 : last;
+        return { to: firstNB(lineAt(ln)), line: true };
+      }
+      case "n": case "N": { const i = searchFrom(c, k === "n" ? 1 : -1); return i < 0 ? null : { to: i }; }
+      case "*": case "#": {
+        let a = c, b = c; while (a > ls(c) && cls(t[a - 1]) === 1) a--; while (b < le(c) && cls(t[b]) === 1) b++;
+        if (a === b) return null;
+        V.search = { src: "\\b" + t.slice(a, b).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", word: true };
+        const i = searchFrom(k === "*" ? a : a, k === "*" ? 1 : -1); return i < 0 ? null : { to: i };
+      }
+    }
+    return null;
+  }
+  const MOTIONS = new Set(["h", "j", "k", "l", BS, " ", CR, "+", "-", "0", "^", "_", "$", "w", "W", "b", "B", "e", "E",
+    "f", "F", "t", "T", ";", ",", "%", "{", "}", "gg", "G", "n", "N", "*", "#"]);
+
+  // ---- text objects: [from, to) or null
+  function textObj(o, n) {
+    const t = T(), len = t.length, c = V.cur, inner = o[0] === "i", ch = o[1];
+    if (ch === "w" || ch === "W") {
+      const big = ch === "W";
+      if (c >= len || t[c] === "\n") return null;
+      const s = ls(c), e = le(c), c0 = cls(t[c], big); let a = c, b = c + 1;
+      while (a > s && cls(t[a - 1], big) === c0) a--; while (b < e && cls(t[b], big) === c0) b++;
+      if (!inner) {
+        if (c0 !== 0 && b < e && cls(t[b], big) === 0) { while (b < e && cls(t[b], big) === 0) b++; }
+        else if (c0 !== 0) { while (a > s && cls(t[a - 1], big) === 0) a--; }
+        else { const c1 = b < e ? cls(t[b], big) : 0; while (b < e && cls(t[b], big) === c1 && c1) b++; }
+      }
+      return [a, b];
+    }
+    const pairs = { "(": "()", ")": "()", b: "()", "[": "[]", "]": "[]", "{": "{}", "}": "{}", B: "{}", "<": "<>", ">": "<>" };
+    if (pairs[ch]) {
+      const [o1, q] = pairs[ch]; let a = -1, d = 0;
+      for (let j = c; j >= 0; j--) { if (t[j] === q && j !== c) d++; else if (t[j] === o1) { if (d === 0) { a = j; break; } d--; } }
+      if (a < 0) return null;
+      let b = -1; d = 0;
+      for (let j = a + 1; j < len; j++) { if (t[j] === o1) d++; else if (t[j] === q) { if (d === 0) { b = j; break; } d--; } }
+      if (b < 0) return null;
+      if (!inner) return [a, b + 1];
+      let s = a + 1, e = b;
+      if (t[s] === "\n" && /^[ \t]*$/.test(t.slice(ls(e), e)) && ls(e) > s) return [s + 1, ls(e)]; // whole inner lines
+      return [s, e];
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const s = ls(c), e = le(c), qs = []; for (let j = s; j < e; j++) if (t[j] === ch && t[j - 1] !== "\\") qs.push(j);
+      for (let i = 0; i + 1 < qs.length; i += 2) if (c <= qs[i + 1] && (c >= qs[i] || i === 0 || true)) {
+        if (c > qs[i + 1]) continue;
+        return inner ? [qs[i] + 1, qs[i + 1]] : [qs[i], qs[i + 1] + 1];
+      }
+      return null;
+    }
+    return null;
+  }
+
+  // ---- editing
+  const edit = (from, to, s) => ed.replace(from, to, s);
+  function toInsert(pos) {
+    V.mode = "i"; V.keys = "";
+    ed.setSel(pos, pos);
+    const t = T(); V.ins = { at: pos, len: t.length, pre: t.slice(0, pos) };
+    ed.onStatus(V);
+  }
+  function leaveInsert() {
+    const [a] = ed.sel(), now = T(), ins = V.ins;
+    if (!V.replaying && ins && V.last && V.last.ins === null && now.length >= ins.len && now.startsWith(ins.pre)) V.last.ins = now.slice(ins.at, ins.at + now.length - ins.len);
+    V.ins = null; V.mode = "n";
+    setCur(a > 0 && a - 1 >= ls(a) ? a - 1 : a); V.want = col(V.cur);
+    show();
+  }
+  function lineRange(cur, n) {
+    const last = nLines() - 1; let ln = lineNo(cur) + (n || 1) - 1; ln = Math.min(ln, last);
+    return { from: cur, to: lineAt(ln), line: true };
+  }
+  function operate(op, r) {
+    let { from, to, line } = r; const t = T(), len = t.length;
+    if (line) {
+      const a = ls(Math.min(from, to)), b = le(Math.max(from, to)), body = t.slice(a, b);
+      if (op === "y") { V.reg = { t: body + "\n", line: true }; setCur(a < ls(V.cur) ? a + Math.min(col(V.cur), Math.max(0, le(a) - a - 1)) : V.cur); return; }
+      if (op === ">" || op === "<") {
+        const out = body.split("\n").map(l => !l ? l : op === ">" ? "    " + l : l.replace(/^( {1,4}|\t)/, "")).join("\n");
+        edit(a, b, out); setCur(firstNB(a)); return;
+      }
+      V.reg = { t: body + "\n", line: true };
+      if (op === "c") { const ind = /^[ \t]*/.exec(body)[0]; edit(a, b, ind); toInsert(a + ind.length); return; }
+      let pos = a;
+      if (b < len) edit(a, b + 1, ""); else if (a > 0) { edit(a - 1, b, ""); pos = ls(a - 1); } else edit(a, b, "");
+      setCur(firstNB(pos));
+      return;
+    }
+    if (to < from) [from, to] = [to, from];
+    const body = t.slice(from, to);
+    if (op === "y") { V.reg = { t: body, line: false }; setCur(from); return; }
+    if (op === ">" || op === "<") return operate(op, { from, to, line: true });
+    if (!body && op !== "c") return;
+    V.reg = { t: body, line: false };
+    edit(from, to, "");
+    if (op === "c") toInsert(from); else setCur(from);
+  }
+  function put(before, n) {
+    const t = T(), { t: rt, line } = V.reg; if (!rt) return;
+    const txt = rt.repeat(n || 1);
+    if (line) {
+      const body = txt.replace(/\n$/, "");
+      if (before) { const a = ls(V.cur); edit(a, a, body + "\n"); setCur(firstNB(a)); }
+      else { const e = le(V.cur); if (e >= t.length) { edit(e, e, "\n" + body); setCur(firstNB(e + 1)); } else { edit(e + 1, e + 1, body + "\n"); setCur(firstNB(e + 1)); } }
+      return;
+    }
+    const at = before || le(V.cur) === ls(V.cur) ? V.cur : V.cur + 1;
+    edit(at, at, txt); setCur(at + txt.length - 1);
+  }
+  function join(n) {
+    for (let r = 1; r < Math.max(2, n || 2); r++) {
+      const t = T(), e = le(V.cur); if (e + 1 >= t.length) break;
+      let j = e + 1; while (j < t.length && /[ \t]/.test(t[j])) j++;
+      const sp = ls(V.cur) === e || t[j] === "\n" || j >= t.length || t[j] === ")" ? "" : " ";
+      edit(e, j, sp); setCur(sp ? e : Math.max(ls(e), e - 1));
+    }
+  }
+  const caseOf = (s, how) => how === "u" ? s.toLowerCase() : how === "U" ? s.toUpperCase() : [...s].map(c => c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase()).join("");
+
+  // ---- parsing and running
+  function parse(s) {
+    let i = 0;
+    const num = () => { let d = ""; while (i < s.length && /[0-9]/.test(s[i]) && !(d === "" && s[i] === "0")) d += s[i++]; return d ? +d : null; };
+    const vis = V.mode === "v" || V.mode === "V";
+    const c1 = num(); if (i >= s.length) return INC;
+    const k = s[i++], more = () => i >= s.length;
+    if ("dcy<>".includes(k) && !vis) {
+      const c2 = num(); if (more()) return INC;
+      const m = s[i++], cnt = c1 || c2 ? (c1 || 1) * (c2 || 1) : null;
+      if (m === k) return { op: k, line: true, cnt, src: s };
+      if (m === "i" || m === "a") return more() ? INC : { op: k, obj: m + s[i], cnt, src: s };
+      if (m === "g") return more() ? INC : MOTIONS.has("g" + s[i]) ? { op: k, m: "g" + s[i], cnt, src: s } : null;
+      if ("fFtT".includes(m)) return more() ? INC : { op: k, m, arg: s[i], cnt, src: s };
+      return MOTIONS.has(m) || m === "w" ? { op: k, m, cnt, src: s } : null;
+    }
+    if (k === "g") {
+      if (more()) return INC;
+      const x = s[i++];
+      if (x === "g") return { k: "gg", cnt: c1, src: s };
+      if (x === "c") { if (vis) return { k: "gc", src: s }; if (more()) return INC; return s[i] === "c" ? { k: "gcc", cnt: c1, src: s } : null; }
+      if (x === "J") return { k: "J", cnt: c1, src: s };
+      return null;
+    }
+    if ("fFtTrz".includes(k)) return more() ? INC : { k, arg: s[i], cnt: c1, src: s };
+    if (vis && (k === "i" || k === "a")) return more() ? INC : { obj: k + s[i], src: s };
+    return { k, cnt: c1, src: s };
+  }
+
+  function visualOp(c) {
+    const k = c.k, t = T(), line = V.mode === "V";
+    let a = Math.min(V.anchor, V.cur), b = Math.max(V.anchor, V.cur) + 1; if (line) { a = ls(a); b = le(b - 1); }
+    const rng = { from: a, to: line ? b : Math.min(b, t.length), line };
+    const done = () => { if (V.mode !== "i") { V.mode = "n"; } };
+    if (k === "d" || k === "x") { operate("d", rng); done(); }
+    else if (k === "c" || k === "s") { V.mode = "n"; operate("c", rng); }
+    else if (k === "y") { operate("y", rng); setCur(a); done(); }
+    else if (k === ">" || k === "<") { operate(k, rng); done(); }
+    else if (k === "D" || k === "X") { operate("d", { ...rng, line: true }); done(); }
+    else if (k === "C" || k === "S" || k === "R") { V.mode = "n"; operate("c", { ...rng, line: true }); }
+    else if (k === "Y") { operate("y", { ...rng, line: true }); done(); }
+    else if (k === "u" || k === "U" || k === "~") { edit(rng.from, rng.line ? rng.to : rng.to, caseOf(t.slice(rng.from, rng.to), k === "~" ? "~" : k)); setCur(a); done(); }
+    else if (k === "J") { setCur(a); join(Math.max(2, lineNo(b) - lineNo(a) + 1)); done(); }
+    else if (k === "r") { edit(rng.from, rng.to, t.slice(rng.from, rng.to).replace(/[^\n]/g, c.arg)); setCur(a); done(); }
+    else if (k === "p" || k === "P") {
+      const sv = V.reg, gone = t.slice(rng.from, rng.to) + (line ? "\n" : "");
+      const body = sv.line ? sv.t.replace(/\n$/, "") : sv.t;
+      edit(rng.from, rng.to, sv.line && !line ? "\n" + body + "\n" : body);
+      V.reg = { t: gone, line }; setCur(rng.from); done();
+    }
+    else if (k === "gc") { ed.comment(a, Math.max(a, b - 1)); setCur(a); done(); }
+    else return false;
+    return true;
+  }
+
+  const CHANGES = new Set(["x", "X", "D", "C", "s", "S", "r", "p", "P", "J", "~", "o", "O", "i", "a", "I", "A", "gcc"]);
+  function run(c) {
+    const n = c.cnt, vis = V.mode === "v" || V.mode === "V", t = T();
+    // operators
+    if (c.op) {
+      let rng;
+      if (c.line) rng = lineRange(V.cur, n);
+      else if (c.obj) { const r = textObj(c.obj, n); if (!r) return; rng = { from: r[0], to: r[1] }; }
+      else {
+        let m = c.m;
+        if (c.op === "c" && (m === "w" || m === "W") && cls(t[V.cur], m === "W") !== 0) m = m === "w" ? "ce" : "cE";
+        const r = mot(m, n, c.arg, true); if (!r) return;
+        let a = V.cur, b = r.to;
+        if (r.line) rng = { from: Math.min(a, b), to: Math.max(a, b), line: true };
+        else {
+          const lo = Math.min(a, b), hi = Math.max(a, b) + (r.incl ? 1 : 0);
+          rng = { from: lo, to: hi };
+          if (!r.incl && hi > lo && ls(hi) === hi && lineNo(hi) > lineNo(lo) && hi <= t.length && t[hi - 1] === "\n") {
+            rng.to = hi - 1;
+            if (m !== "w" && m !== "W" && lo <= firstNB(lo)) rng = { from: lo, to: hi - 1, line: true };
+          }
+        }
+      }
+      V.last = { keys: c.src, ins: c.op === "c" ? null : undefined };
+      operate(c.op, rng);
+      if (c.op === "y") V.last = V.lastKeep;
+      return;
+    }
+    if (c.obj) { const r = textObj(c.obj, n); if (!r) return; V.anchor = r[0]; V.cur = Math.max(r[0], r[1] - 1); if (V.mode === "n") V.mode = "v"; return; }
+    const k = c.k;
+    if (vis) {
+      if (k === "Esc") { V.mode = "n"; setCur(V.cur); return; }
+      if (k === "v") { V.mode = V.mode === "v" ? "n" : "v"; return; }
+      if (k === "V") { V.mode = V.mode === "V" ? "n" : "V"; return; }
+      if (k === "o" || k === "O") { [V.anchor, V.cur] = [V.cur, V.anchor]; return; }
+      if (visualOp(c)) return;
+    }
+    if (MOTIONS.has(k)) {
+      const r = mot(k, n, c.arg, false); if (!r) return;
+      V.cur = clamp(r.to); if (k === "$") V.want = Infinity;
+      return;
+    }
+    const keepLast = ins => { V.last = { keys: c.src, ins: ins ? null : undefined }; };
+    switch (k) {
+      case "i": keepLast(true); toInsert(V.cur); return;
+      case "a": keepLast(true); toInsert(le(V.cur) > ls(V.cur) ? V.cur + 1 : V.cur); return;
+      case "I": keepLast(true); toInsert(firstNB(V.cur)); return;
+      case "A": keepLast(true); toInsert(le(V.cur)); return;
+      case "o": { keepLast(true); const e = le(V.cur), ind = indentOf(V.cur); edit(e, e, "\n" + ind); toInsert(e + 1 + ind.length); return; }
+      case "O": { keepLast(true); const s = ls(V.cur), ind = indentOf(V.cur); edit(s, s, ind + "\n"); toInsert(s + ind.length); return; }
+      case "x": if (le(V.cur) > ls(V.cur)) { keepLast(); operate("d", { from: V.cur, to: Math.min(V.cur + (n || 1), le(V.cur)) }); } return;
+      case "X": keepLast(); operate("d", { from: Math.max(ls(V.cur), V.cur - (n || 1)), to: V.cur }); return;
+      case "D": keepLast(); operate("d", { from: V.cur, to: le(V.cur) }); setCur(V.cur); return;
+      case "C": keepLast(true); operate("c", { from: V.cur, to: le(V.cur) }); return;
+      case "s": keepLast(true); operate("c", { from: V.cur, to: Math.min(V.cur + (n || 1), le(V.cur)) }); return;
+      case "S": keepLast(true); operate("c", lineRange(V.cur, n)); return;
+      case "Y": operate("y", lineRange(V.cur, n)); return;
+      case "r": { const e = le(V.cur); if (V.cur + (n || 1) > e || c.arg.length !== 1) return; keepLast(); edit(V.cur, V.cur + (n || 1), c.arg.repeat(n || 1)); setCur(V.cur + (n || 1) - 1); return; }
+      case "p": case "P": keepLast(); put(k === "P", n); return;
+      case "J": keepLast(); join(n); return;
+      case "~": { const e = le(V.cur); if (V.cur >= e) return; keepLast(); const m = Math.min(V.cur + (n || 1), e); edit(V.cur, m, caseOf(t.slice(V.cur, m), "~")); setCur(m); return; }
+      case "gcc": { keepLast(); const r = lineRange(V.cur, n); ed.comment(ls(V.cur), le(r.to)); setCur(V.cur); return; }
+      case "u": ed.undo(); setCur(ed.sel()[0]); return;
+      case CR_: ed.redo(); setCur(ed.sel()[0]); return;
+      case "v": V.mode = "v"; V.anchor = V.cur; return;
+      case "V": V.mode = "V"; V.anchor = V.cur; return;
+      case ":": case "/": V.cmd = { k, t: "" }; return;
+      case "z": if (c.arg === "z" || c.arg === "t" || c.arg === "b") ed.reveal(V.cur, c.arg); return;
+      case CD: case CU: { const h = Math.max(1, Math.floor(ed.pageLines() / 2)); const r = mot(k === CD ? "j" : "k", h, undefined, false); if (r) V.cur = clamp(r.to); ed.reveal(V.cur, "z"); return; }
+      case ".": {
+        const l = V.last; if (!l) return;
+        V.replaying = true;
+        try {
+          const cmd = parse(l.keys); if (cmd && cmd !== INC) { const keep = { ...l }; run(cmd); V.last = keep;
+            if (V.mode === "i") { if (keep.ins) edit(ed.sel()[0], ed.sel()[0], keep.ins); const [a] = ed.sel(); V.ins = null; V.mode = "n"; setCur(a > 0 && a - 1 >= ls(a) ? a - 1 : a); } }
+        } finally { V.replaying = false; }
+        return;
+      }
+    }
+  }
+
+  function cmdKey(k) {
+    const c = V.cmd;
+    if (k === "Esc") V.cmd = null;
+    else if (k === CR) {
+      V.cmd = null;
+      if (c.k === "/") { if (c.t) V.search = { src: c.t }; const i = searchFrom(V.cur, 1); if (i < 0) V.msg = "Pattern not found: " + c.t; else { V.cur = clamp(i); V.want = col(V.cur); } }
+      else exCmd(c.t.trim());
+    } else if (k === BS) { if (c.t) c.t = c.t.slice(0, -1); else V.cmd = null; }
+    else if (k.length === 1) c.t += k;
+    show(); return true;
+  }
+  function exCmd(s) {
+    if (/^(w|wq|x|up|update)$/.test(s)) ed.save();
+    else if (/^\d+$/.test(s)) { const ln = Math.min(+s, nLines()) - 1; V.cur = clamp(firstNB(lineAt(ln))); }
+    else if (s === "" || s === "q" || s === "noh" || s === "nohlsearch") { /* nothing to do here */ }
+    else V.msg = "Not an editor command: " + s;
+  }
+
+  function feed(k) {
+    if (V.cmd) return cmdKey(k);
+    V.msg = "";
+    if (k === "Esc") { V.keys = ""; if (V.mode !== "n") { V.mode = "n"; setCur(V.cur); } show(); return true; }
+    if (k === "Tab") return true;
+    V.keys += k;
+    const r = parse(V.keys);
+    if (r === INC) { ed.onStatus(V); return true; }
+    V.keys = "";
+    V.lastKeep = V.last;
+    if (r) {
+      run(r);
+      if (V.mode !== "i" && !["j", "k", "$", CD, CU].includes(r.k)) V.want = col(V.cur);
+    }
+    show(); return true;
+  }
+
+  V.key = e => {
+    if (!V.enabled || e.isComposing) return false;
+    let k = e.key; const ctrl = e.ctrlKey && !e.metaKey && !e.altKey;
+    if (V.mode === "i" && !V.cmd) {
+      if (k === "Escape" || (ctrl && k === "[")) { leaveInsert(); return true; }
+      return false;
+    }
+    if (e.metaKey || e.altKey) return false;
+    if (ctrl) { k = { r: CR_, d: CD, u: CU, "[": "Esc" }[k.toLowerCase()]; if (!k) return false; }
+    else if (k === "Escape") k = "Esc";
+    else if (k === "Enter") k = CR;
+    else if (k === "Backspace") k = BS;
+    else if (k.length > 1 && k !== "Tab") return false;
+    V.sync();
+    return feed(k);
+  };
+  // After the mouse or arrow keys moved the caret or selection.
+  V.sync = () => {
+    if (!V.enabled || V.mode === "i") return;
+    const [a, b] = ed.sel(), [ea, eb] = expected();
+    if (a === ea && b === eb) return;
+    if (b - a > 1) { V.mode = "v"; V.anchor = a; V.cur = clamp(b - 1); } else { V.mode = "n"; V.cur = clamp(a); }
+    V.want = col(V.cur); V.keys = "";
+    show();
+  };
+  V.enable = on => {
+    V.enabled = on; V.keys = ""; V.cmd = null;
+    if (on) { V.mode = "n"; V.cur = clamp(ed.sel()[0]); V.want = col(V.cur); show(); }
+    else { V.mode = "n"; ed.onStatus(V); }
+  };
+  V.reload = () => { if (V.enabled) { V.mode = "n"; V.keys = ""; V.cmd = null; V.cur = clamp(ed.sel()[0]); show(); } };
+  V.label = () => V.cmd ? V.cmd.k + V.cmd.t : V.mode === "i" ? "INSERT" : V.mode === "v" ? "VISUAL" : V.mode === "V" ? "V-LINE" : "NORMAL";
+  V.feed = feed;
+  return V;
+}
+// </vim>
+
+const VIM = makeVim({
+  text: () => ta.value, sel: () => [ta.selectionStart, ta.selectionEnd],
+  setSel: (a, b) => ta.setSelectionRange(a, b),
+  replace(from, to, s) {
+    if (document.activeElement !== ta) ta.focus();
+    ta.setSelectionRange(from, to);
+    if (s) document.execCommand("insertText", false, s); else if (to > from) document.execCommand("delete");
+  },
+  undo: () => document.execCommand("undo"), redo: () => document.execCommand("redo"),
+  pageLines: () => Math.max(2, Math.floor(ta.clientHeight / lineH())),
+  save: () => save(),
+  comment(a, b) { ta.setSelectionRange(a, b); toggleComment(); },
+  // Scroll the cursor into view (setSelectionRange doesn't): vertically with a 2-line margin, and across.
+  reveal(i, how) {
+    const v = ta.value, ln = v.slice(0, i).split("\n").length - 1, lh = lineH(), h = ta.clientHeight, top = 12 + ln * lh;
+    if (how === "z" || how === "center") ta.scrollTop = Math.max(0, top - h / 2);
+    else if (how === "t") ta.scrollTop = Math.max(0, top - lh);
+    else if (how === "b") ta.scrollTop = Math.max(0, top - h + lh * 3);
+    else if (top < ta.scrollTop + lh * 2) ta.scrollTop = Math.max(0, top - lh * 2);
+    else if (top + lh > ta.scrollTop + h - lh * 3) ta.scrollTop = top + lh - h + lh * 3;
+    const cw = vimCharW(), left = 12 + (i - (v.lastIndexOf("\n", i - 1) + 1)) * cw;
+    if (left < ta.scrollLeft) ta.scrollLeft = Math.max(0, left - cw * 6);
+    else if (left + cw > ta.scrollLeft + ta.clientWidth) ta.scrollLeft = left + cw - ta.clientWidth + cw * 6;
+  },
+  onStatus: v => vimStatus(v),
+});
+let vimCw = null;
+function vimCharW() {
+  const font = getComputedStyle(ta).font;
+  if (!vimCw || vimCw.font !== font) { const c = document.createElement("canvas").getContext("2d"); c.font = font; vimCw = { font, w: c.measureText("M").width || 8 }; }
+  return vimCw.w;
+}
+function vimStatus(v) {
+  const el = $("#stVim"); el.hidden = !v.enabled;
+  for (const c of ["vim", "vim-i", "vim-v", "vim-sel"]) ta.classList.remove(c);
+  if (!v.enabled) return;
+  const m = v.cmd ? "c" : v.mode;
+  ta.classList.add("vim"); if (m !== "i" && ta.selectionEnd > ta.selectionStart) ta.classList.add("vim-sel"); if (m === "i") ta.classList.add("vim-i"); if (m === "v" || m === "V") ta.classList.add("vim-v");
+  el.className = "vimpill " + m;
+  el.replaceChildren(v.cmd ? v.cmd.k + v.cmd.t + "▏" : v.label(), ...(v.keys || v.msg ? [h("small", {}, (v.keys || v.msg).replace(/[\u0000-\u001f]/g, "⌃"))] : []));
+}
+function applyVim(on) { LS.set("vim", !!on); VIM.enable(!!on); if (on) ta.focus(); }
+ta.addEventListener("mouseup", () => VIM.sync());
+ta.addEventListener("keyup", e => { if (/^(Arrow|Home$|End$|Page)/.test(e.key)) VIM.sync(); });
 ta.addEventListener("scroll", syncScroll);
 ta.addEventListener("input", () => {
   S.bufs[S.file] = ta.value;
@@ -795,6 +1350,7 @@ ta.addEventListener("input", () => {
   if (S.live) scheduleRun(450);
 });
 ta.addEventListener("keydown", e => {
+  if (VIM.enabled && VIM.key(e)) { e.preventDefault(); return; }
   const mod = mac ? e.metaKey : e.ctrlKey;
   if (e.key === "Tab" && !mod) {
     e.preventDefault();
@@ -836,7 +1392,7 @@ function openFile(f) {
   ta.value = S.bufs[f] ?? "";
   ta.placeholder = S.bufs[f] === null ? `-- ${S.names[f]} does not exist yet. Start typing; ⌘S creates it.` : "";
   errLine = null; gutter.dataset.err = "x";
-  renderEditor(); renderFileTabs();
+  renderEditor(); renderFileTabs(); VIM.reload();
   ta.scrollTop = 0;
 }
 $("#fileTabs").addEventListener("click", e => {
@@ -859,6 +1415,13 @@ const ICON = {
   gear: '<svg viewBox="0 0 16 16" width="14" height="14"><path fill="currentColor" d="M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zm6.3 3.7-.1-1.8 1.4-1.1-1.4-2.5-1.7.6-1.5-.9-.3-1.8H7.3L7 3.2l-1.5.9-1.7-.6L2.4 6l1.4 1.1-.1 1.8-1.3 1.1 1.4 2.5 1.7-.6 1.5.9.3 1.8h2.9l.3-1.8 1.5-.9 1.7.6 1.4-2.5z"/></svg>',
   star: '<svg viewBox="0 0 16 16" width="12" height="12"><path fill="currentColor" d="M8 1.5l1.8 3.7 4.1.5-3 2.8.8 4.1L8 10.6l-3.7 2 .8-4.1-3-2.8 4.1-.5z"/></svg>',
 };
+Object.assign(ICON, {
+  lock: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.8"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+  refresh: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.1"/><path d="M13.5 2.5v3h-3"/></svg>',
+  external: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5V12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5"/></svg>',
+  download: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10"/></svg>',
+  marker: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 2.8 3.7 3.7-5.6 5.6H4V8.4z"/><path d="M2.8 14h5.2"/></svg>',
+});
 const icon = name => { const s = h("span", { style: "display:inline-flex" }); s.innerHTML = ICON[name]; return s; };
 
 async function loadStatus() {
@@ -1096,16 +1659,34 @@ async function refreshPuzzle() {
   if (!S.day) return renderPuzzle();
   const key = dayKey();
   const r = await api("puzzle", { year: S.day.year, day: S.day.day });
-  if (key === dayKey()) { S.puzzle = r; renderPuzzle(); }
+  if (key !== dayKey()) return;
+  // Coming back to this tab with the same text on screen: leave the page alone, so the
+  // reader keeps its scroll position (and any selection).
+  const f = $("#view-puzzle iframe"), same = !!r?.html && S.puzzle?.html === r.html && f?.dataset.sig === pzSig();
+  S.puzzle = r;
+  if (!same) renderPuzzle();
 }
-function puzzleDoc(body) {
+// The puzzle reader: text size, a highlighter and copy buttons. The page is a sandboxed iframe
+// (scripts allowed, but no same-origin access); it talks to us by postMessage. Highlights are
+// kept per day in this browser only, as text offsets plus the quoted text, so they survive a
+// refresh of the puzzle (re-anchored by quote) and part 2 being appended below part 1.
+const PZ = { min: 11, max: 24, def: 14 };
+const HL_COLORS = ["acc", "warn", "info", "err"]; // theme tokens behind the four swatches
+const pzSize = () => Math.min(PZ.max, Math.max(PZ.min, +LS.get("puzzle-size", PZ.def) || PZ.def));
+const hlKey = d => `hl:${d.year}/${d.day}`;
+const pzSig = () => hlKey(S.day) + (S.aoc?.session ? "+" : "-"); // what the page on screen was built for
+const PZ_Y = new Map(); // scroll position per day, kept while the app is open
+const cleanHl = a => (Array.isArray(a) ? a : []).filter(x => x && Number.isInteger(x.s) && Number.isInteger(x.e) && x.e > x.s && x.c >= 0 && x.c < HL_COLORS.length && typeof x.q === "string")
+  .slice(0, 500).map(x => ({ s: x.s, e: x.e, c: x.c, q: x.q.slice(0, 4000) }));
+function puzzleCss() {
   const t = tok, mono = t("mono"), sans = t("sans");
-  return `<!doctype html><meta charset="utf-8"><base target="_blank"><style>
-  html{color-scheme:${getComputedStyle(document.documentElement).colorScheme}}
-  body{margin:0;padding:22px 26px 64px;background:${t("bg")};color:${t("text")};font:14px/1.65 ${sans};max-width:80ch}
-  h2{font:600 14px ${mono};color:${t("acc")};margin:28px 0 12px}article:first-child h2{margin-top:0}
+  const swatch = HL_COLORS.map((k, i) => `mark.h${i}{background:color-mix(in srgb,${t(k)} 30%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,${t(k)} 30%,transparent)}#hb button.c${i}{background:${t(k)}}`).join("");
+  return `html{color-scheme:${getComputedStyle(document.documentElement).colorScheme};--fs:${pzSize()}}
+  body{margin:0;padding:22px 26px 64px;background:${t("bg")};color:${t("text")};font:calc(var(--fs)*1px)/1.65 ${sans}}
+  #doc{max-width:80ch}
+  h2{font:600 1em ${mono};color:${t("acc")};margin:28px 0 12px}article:first-child h2{margin-top:0}
   p,li{color:${t("text")}}a{color:${t("acc")}}
-  code{font:12.5px ${mono};background:${t("panel2")};padding:1px 5px;border-radius:4px;color:${t("code")}}
+  code{font:.89em ${mono};background:${t("panel2")};padding:1px 5px;border-radius:4px;color:${t("code")}}
   pre{background:${t("panel")};border:1px solid ${t("line")};border-radius:8px;padding:12px 14px;overflow:auto;line-height:1.4}
   pre code{background:none;padding:0}
   em{font-style:normal;font-weight:700;color:${t("text")}}code em,em code{color:${t("warn")}}
@@ -1113,25 +1694,199 @@ function puzzleDoc(body) {
   p.day-success,.star{color:${t("warn")}}ul{padding-left:22px}
   ::selection{background:${t("sel")}}
   *{scrollbar-width:none}::-webkit-scrollbar{display:none}
-  </style>${body}`;
+  mark{color:inherit;border-radius:3px;cursor:pointer}${swatch}
+  .pw{position:relative}.pw pre{margin:1em 0}
+  .cp{position:absolute;top:8px;right:8px;height:22px;padding:0 8px;border:1px solid ${t("line2")};border-radius:6px;background:${t("panel2")};color:${t("dim")};font:600 11px ${sans};cursor:pointer;opacity:0;transition:opacity .12s}
+  .cp::before{content:"Copy"}.cp[data-done]::before{content:"Copied"}.cp[data-done]{color:${t("ok")}}
+  .pw:hover .cp,.cp:focus-visible{opacity:1}.cp:hover{border-color:${t("line3")};color:${t("text")}}
+  @media(hover:none){.cp{opacity:.85}}
+  #hb{position:fixed;left:0;top:0;display:none;z-index:9;align-items:center;gap:6px;padding:5px 7px;border-radius:9px;background:${t("panel2")};border:1px solid ${t("line2")};box-shadow:0 8px 24px rgba(0,0,0,.3)}
+  #hb.on{display:flex}
+  #hb button{width:20px;height:20px;padding:0;border:2px solid ${t("panel2")};border-radius:50%;box-shadow:0 0 0 1px ${t("line3")};cursor:pointer}
+  #hb button:hover{box-shadow:0 0 0 2px ${t("text")}}
+  #hb button.x{width:auto;height:20px;padding:0 7px;border:0;box-shadow:none;border-radius:5px;background:transparent;color:${t("dim")};font:600 11px ${sans}}
+  #hb button.x:hover{background:${t("hover")};color:${t("text")}}`;
 }
+function puzzleDoc(body, hls, y) {
+  const init = JSON.stringify({ hls, y }).replace(/</g, "\\u003c");
+  const safe = body.replace(/<script[\s\S]*?<\/script\s*>/gi, "");
+  const sw = HL_COLORS.map((_, i) => `<button class="c${i}" data-c="${i}" title="Highlight (${i + 1})" aria-label="Highlight colour ${i + 1}"></button>`).join("");
+  return `<!doctype html><meta charset="utf-8"><base target="_blank"><style id="pz-css">${puzzleCss()}</style>
+<div id="doc">${safe}</div><div id="hb">${sw}<button class="x" data-c="-1" title="Remove highlight (Backspace)">Clear</button></div>
+<script>(${pzFrame})(${init})<\/script>`;
+}
+// Runs inside the puzzle iframe (serialised into it): nothing from the app is in scope here.
+function pzFrame(init) {
+  const doc = document.getElementById("doc"), bar = document.getElementById("hb"), sel = () => getSelection();
+  const post = m => parent.postMessage(m, "*");
+  const text = () => doc.textContent;
+  let hls = [], down = false, timer = 0;
+  const WS = /\s/;
+  // Copy buttons on code blocks. Their label is CSS, so they add no text to the page.
+  for (const pre of doc.querySelectorAll("pre")) {
+    const w = document.createElement("div"); w.className = "pw"; pre.replaceWith(w); w.append(pre);
+    const b = document.createElement("button"); b.type = "button"; b.className = "cp"; b.title = "Copy"; b.setAttribute("aria-label", "Copy code");
+    b.onclick = () => { post({ type: "copy", text: pre.textContent.replace(/\n$/, "") }); b.dataset.done = 1; setTimeout(() => delete b.dataset.done, 1200); };
+    w.append(b);
+  }
+  const save = () => post({ type: "hl", hls });
+  const merge = list => {
+    const t = text(), out = [];
+    for (const h of list.slice().sort((a, b) => a.s - b.s)) {
+      const l = out[out.length - 1];
+      if (l && l.c === h.c && h.s <= l.e) { l.e = Math.max(l.e, h.e); l.q = t.slice(l.s, l.e); } else out.push({ ...h });
+    }
+    return out;
+  };
+  function paint() {
+    for (const m of doc.querySelectorAll("mark")) m.replaceWith(...m.childNodes);
+    doc.normalize();
+    const nodes = [], w = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT); let pos = 0;
+    for (let n; (n = w.nextNode());) { nodes.push({ n, s: pos, e: pos + n.length }); pos += n.length; }
+    for (const { n, s, e } of nodes) {
+      const segs = [];
+      hls.forEach((h, i) => { if (h.s < e && h.e > s) segs.push({ a: Math.max(h.s, s) - s, b: Math.min(h.e, e) - s, c: h.c, i }); });
+      segs.sort((x, y) => y.a - x.a);
+      for (const g of segs) {
+        if (g.b < n.length) n.splitText(g.b);
+        const mid = g.a > 0 ? n.splitText(g.a) : n;
+        const m = document.createElement("mark"); m.className = "h" + g.c; m.dataset.i = g.i;
+        mid.replaceWith(m); m.append(mid);
+      }
+    }
+  }
+  // Re-anchor saved highlights: same text at the same place, else the same quote elsewhere, else gone.
+  let moved = false;
+  { const t = text();
+    for (const h of init.hls) {
+      if (t.slice(h.s, h.e) === h.q) hls.push(h);
+      else { const i = t.indexOf(h.q); moved = true; if (i >= 0) hls.push({ ...h, s: i, e: i + h.q.length }); }
+    }
+    hls = merge(hls); paint(); if (moved) save(); }
+  if (init.y) scrollTo(0, init.y);
+  let st = 0;
+  addEventListener("scroll", () => { clearTimeout(st); st = setTimeout(() => post({ type: "scroll", y: scrollY }), 120); }, { passive: true });
+  const range = () => { const s = sel(); if (!s.rangeCount || s.isCollapsed) return null; const r = s.getRangeAt(0); return doc.contains(r.commonAncestorContainer) ? r : null; };
+  function place() {
+    const r = range();
+    if (!r) return bar.classList.remove("on");
+    const b = r.getBoundingClientRect(); if (!b.width && !b.height) return bar.classList.remove("on");
+    bar.classList.add("on");
+    const w = bar.offsetWidth, h = bar.offsetHeight;
+    const x = Math.min(Math.max(8, b.left + b.width / 2 - w / 2), innerWidth - w - 8);
+    let y = b.top - h - 8; if (y < 8) y = Math.min(b.bottom + 8, innerHeight - h - 8);
+    bar.style.transform = `translate(${x}px,${y}px)`;
+  }
+  function apply(c) {
+    const r = range(); if (!r) return;
+    const t = text(), a = document.createRange(); a.setStart(doc, 0); a.setEnd(r.startContainer, r.startOffset);
+    let s = a.toString().length, e = s + r.toString().length;
+    while (s < e && WS.test(t[s])) s++;
+    while (e > s && WS.test(t[e - 1])) e--;
+    if (e <= s) return;
+    const next = [];
+    for (const h of hls) {
+      if (h.e <= s || h.s >= e) next.push(h);
+      else { if (h.s < s) next.push({ ...h, e: s, q: t.slice(h.s, s) }); if (h.e > e) next.push({ ...h, s: e, q: t.slice(e, h.e) }); }
+    }
+    if (c >= 0) next.push({ s, e, c, q: t.slice(s, e) });
+    hls = merge(next); paint(); save();
+    sel().removeAllRanges(); bar.classList.remove("on");
+  }
+  bar.addEventListener("mousedown", e => e.preventDefault()); // keep the selection while clicking
+  bar.addEventListener("pointerdown", e => e.preventDefault());
+  bar.addEventListener("click", e => { const b = e.target.closest("button"); if (b) apply(+b.dataset.c); });
+  document.addEventListener("mousedown", e => { if (!bar.contains(e.target)) down = true; });
+  document.addEventListener("mouseup", () => { down = false; setTimeout(place, 0); });
+  document.addEventListener("selectionchange", () => {
+    clearTimeout(timer);
+    if (!range()) return bar.classList.remove("on");
+    if (!down) timer = setTimeout(place, 220); // touch selection has no mouseup
+  });
+  addEventListener("scroll", () => { if (bar.classList.contains("on")) place(); }, { passive: true });
+  doc.addEventListener("click", e => {   // click a highlight to select it, for recolouring or clearing
+    const m = e.target.closest("mark"); if (!m || !sel().isCollapsed) return;
+    const all = doc.querySelectorAll(`mark[data-i="${m.dataset.i}"]`), r = document.createRange();
+    r.setStartBefore(all[0]); r.setEndAfter(all[all.length - 1]); sel().removeAllRanges(); sel().addRange(r); place();
+  });
+  document.addEventListener("keydown", e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || !range()) return;
+    if (e.key >= "1" && e.key <= "4") { e.preventDefault(); apply(+e.key - 1); }
+    else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") { e.preventDefault(); apply(-1); }
+  });
+  addEventListener("message", e => {
+    if (e.source !== parent) return;
+    const m = e.data || {};
+    if (m.type === "size") document.documentElement.style.setProperty("--fs", +m.n);
+    else if (m.type === "css") document.getElementById("pz-css").textContent = String(m.css);
+    else if (m.type === "clear") { hls = []; paint(); save(); bar.classList.remove("on"); }
+  });
+}
+function postPuzzle(msg) { $("#view-puzzle iframe")?.contentWindow?.postMessage(msg, "*"); }
+function restylePuzzle() { if ($("#view-puzzle iframe")) postPuzzle({ type: "css", css: puzzleCss() }); else renderPuzzle(); }
+addEventListener("message", e => {
+  const f = $("#view-puzzle iframe"); if (!f || e.source !== f.contentWindow) return;
+  const m = e.data || {};
+  if (m.type === "copy" && typeof m.text === "string") navigator.clipboard.writeText(m.text.slice(0, 200000)).then(() => toast("Copied"), () => toast("Couldn't copy: allow clipboard access", 3000));
+  else if (m.type === "scroll" && f.dataset.hl && Number.isFinite(m.y)) PZ_Y.set(f.dataset.hl, Math.max(0, m.y));
+  else if (m.type === "hl" && f.dataset.hl) { const l = cleanHl(m.hls); LS.set(f.dataset.hl, l.length ? l : null); f.dispatchEvent(new CustomEvent("hl", { detail: l })); }
+});
 function renderPuzzle() {
   const v = $("#view-puzzle"); v.innerHTML = "";
   if (!S.day) { v.append(h("div", { class: "empty-state" }, h("h3", {}, "No day selected"), h("p", {}, "Pick a day in the calendar."))); return; }
   if (WEB) return renderWebInput(v);
   const r = S.puzzle, has = !!r?.html, connected = !!S.aoc?.session;
-  const btn = h("button", { class: "btn sm", onclick: async () => {
-    btn.disabled = true; btn.textContent = "Downloading…";
+  const doFetch = async () => {
+    btn.disabled = true; btn.classList.add("spin");
     const res = await api(has ? "aoc/refresh" : "aoc/start", { year: S.day.year, day: S.day.day });
-    btn.disabled = false;
+    btn.disabled = false; btn.classList.remove("spin");
     if (!res.ok) { toast(res.error, 5000); renderPuzzle(); return; }
     if (res.notes?.length) toast(res.notes.join(" · "), 4000);
     await selectDay(S.day.year, S.day.day, true); await loadCalendar(); refreshPuzzle();
-  } }, has ? "Refresh" : "Download");
-  v.append(h("div", { class: "puzzle-bar" }, h("span", { class: "hint" }, has ? "Your private copy (not committed)" : "Not downloaded yet"), h("span", { class: "spacer" }),
+  };
+  const btn = has ? h("button", { class: "btn sm icon ghost", title: "Download the puzzle again", "aria-label": "Refresh the puzzle", onclick: doFetch }, icon("refresh"))
+    : h("button", { class: "btn sm primary", onclick: doFetch }, icon("download"), "Download");
+  const key = hlKey(S.day), hls = has ? cleanHl(LS.get(key, [])) : [];
+  const frame = has ? h("iframe", { sandbox: "allow-scripts allow-popups allow-popups-to-escape-sandbox", srcdoc: puzzleDoc(r.html, hls, PZ_Y.get(key) || 0), title: "Puzzle", "data-hl": key, "data-sig": pzSig() }) : null;
+
+  // Text size: two A's say it without words; the number is the px and resets to the default.
+  const bigger = h("button", { title: "Larger text", "aria-label": "Larger text", onclick: () => setSize(pzSize() + 1) }, h("span", { class: "a-lg" }, "A"));
+  const smaller = h("button", { title: "Smaller text", "aria-label": "Smaller text", onclick: () => setSize(pzSize() - 1) }, h("span", { class: "a-sm" }, "A"));
+  const readout = h("button", { class: "pz-val", title: "Reset to the default size", onclick: () => setSize(PZ.def) });
+  const setSize = n => {
+    n = Math.min(PZ.max, Math.max(PZ.min, n)); LS.set("puzzle-size", n === PZ.def ? null : n);
+    readout.textContent = n; smaller.disabled = n <= PZ.min; bigger.disabled = n >= PZ.max;
+    postPuzzle({ type: "size", n });
+  };
+  readout.textContent = pzSize(); smaller.disabled = pzSize() <= PZ.min; bigger.disabled = pzSize() >= PZ.max;
+
+  // One slot: a hint while there is nothing highlighted, a summary chip (colours in use, count,
+  // click twice to clear) once there is.
+  const slot = h("span", { style: "display:inline-flex" });
+  const paintSlot = list => {
+    slot.innerHTML = "";
+    if (!list.length) { slot.append(h("span", { class: "pz-tip" }, icon("marker"), h("span", { class: "pz-lbl" }, "Select text to highlight"))); return; }
+    const used = HL_COLORS.map((_, i) => list.some(x => x.c === i));
+    const chip = h("button", { class: "pz-chip", title: "Remove all highlights on this day", onclick: () => {
+      if (chip.classList.contains("arm")) { postPuzzle({ type: "clear" }); return; }
+      chip.classList.add("arm"); chip.innerHTML = "Clear all?";
+      setTimeout(() => { if (chip.isConnected) paintSlot(list); }, 3000);
+    } }, h("span", { class: "dots" }, HL_COLORS.map((k, i) => used[i] ? h("i", { style: `background:var(--${k})` }) : null)),
+      h("span", { class: "pz-n" }, `${list.length} highlight${list.length === 1 ? "" : "s"}`), h("span", { class: "x" }, "✕"));
+    slot.append(chip);
+  };
+  paintSlot(hls);
+  frame?.addEventListener("hl", e => paintSlot(e.detail));
+
+  v.append(h("div", { class: "puzzle-bar reader" },
+    has ? h("span", { class: "pz-status", title: "Downloaded for you alone. It is never committed to git." }, icon("lock"), h("span", { class: "pz-lbl" }, "Private copy"))
+        : h("span", { class: "pz-status" }, "Not downloaded yet"),
+    has ? [h("span", { class: "pz-sep" }), slot] : null,
+    h("span", { class: "spacer" }),
+    has ? [h("div", { class: "pz-size", role: "group", "aria-label": "Puzzle text size" }, smaller, readout, bigger), h("span", { class: "pz-sep" })] : null,
     connected ? btn : h("button", { class: "btn sm primary", onclick: openConnect }, "Sign in to download"),
-    h("a", { class: "btn sm ghost", href: S.day.url, target: "_blank", rel: "noopener noreferrer" }, "adventofcode.com ↗")));
-  if (has) v.append(h("iframe", { sandbox: "allow-popups allow-popups-to-escape-sandbox", srcdoc: puzzleDoc(r.html), title: "Puzzle" }));
+    h("a", { class: "btn sm icon ghost", href: S.day.url, target: "_blank", rel: "noopener noreferrer", title: "Open on adventofcode.com", "aria-label": "Open on adventofcode.com" }, icon("external"))));
+  if (has) v.append(frame);
   else v.append(h("div", { class: "empty-state" }, h("h3", {}, "Puzzle text"),
     h("p", {}, connected ? "Download the puzzle to read it here. Part 2 appears after you solve part 1." : "Sign in to read the puzzle here.")));
 }
@@ -1472,7 +2227,7 @@ async function selectDay(year, day, keepBufs = false) {
   renderEngines();
   markActiveDay();
   if (!keepBufs) { S.inspect = null; S.steps = null; S.tests = null; $("#testBadge").textContent = ""; openFile(S.bufs.part1 === null && S.bufs.part2 !== null ? "part2" : S.file === "setup" ? "part1" : S.file); }
-  else { ta.value = S.bufs[S.file] ?? ""; renderEditor(); renderFileTabs(); }
+  else { ta.value = S.bufs[S.file] ?? ""; renderEditor(); renderFileTabs(); VIM.reload(); }
   run();
 }
 
@@ -2160,20 +2915,44 @@ function applyFont(kind, id) {
   LS.set("font-" + kind, v); LS.set("fontid-" + kind, f ? f[0] : "");
   redrawCanvases();
 }
+// Sizes: the editor's text size in px (its line height follows), and a scale for the interface.
+const CODE_SIZES = [11, 12, 13, 14, 15, 16, 18, 20];
+const UI_SCALES = [[0.92, "Compact"], [1, "Default"], [1.1, "Large"], [1.2, "Extra large"]];
+function applyCodeSize(n) {
+  const el = document.documentElement.style;
+  if (n === 13 || !n) { el.removeProperty("--code-fs"); el.removeProperty("--lh"); LS.set("size-code", null); }
+  else { el.setProperty("--code-fs", n + "px"); el.setProperty("--lh", Math.round(n * 1.55) + "px"); LS.set("size-code", n); }
+  syncScroll();
+}
+function applyUiScale(u) {
+  const el = document.documentElement.style;
+  if (u === 1 || !u) { el.removeProperty("--ui"); LS.set("size-ui", null); } else { el.setProperty("--ui", u); LS.set("size-ui", u); }
+  redrawCanvases();
+}
 function fontRows() {
   const row = (kind, title, hint) => {
     const sel = h("select", { onchange: e => applyFont(kind, e.target.value) }, FONTS[kind].map(([k, label]) => h("option", { value: k }, label)));
     sel.value = LS.get("fontid-" + kind, "");
     return h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, title), h("small", {}, hint)), h("label", { class: "field" }, sel));
   };
+  const size = (title, hint, opts, cur, apply) => {
+    const sel = h("select", { onchange: e => apply(+e.target.value) }, opts.map(([v, label]) => h("option", { value: v }, label)));
+    sel.value = String(cur);
+    return h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, title), h("small", {}, hint)), h("label", { class: "field" }, sel));
+  };
   return [row("mono", "Code font", "Editor, results and tables. Must be installed on this device."),
-          row("sans", "Interface font", "Menus, labels and notes. Remembered in this browser.")];
+          size("Editor text size", "The SQL editor and its line numbers.", CODE_SIZES.map(n => [n, n + " px"]), LS.get("size-code", 13), applyCodeSize),
+          h("div", { class: "row" }, h("div", { class: "lbl" }, h("b", {}, "Editor keys"),
+            h("small", {}, "Vim: modes, counts, operators with motions and text objects, . repeat, / search, :w. Escape leaves insert mode.")),
+            h("label", { class: "field" }, (() => { const sel = h("select", { onchange: e => applyVim(e.target.value === "vim") }, h("option", { value: "" }, "Standard"), h("option", { value: "vim" }, "Vim")); sel.value = LS.get("vim", false) ? "vim" : ""; return sel; })())),
+          row("sans", "Interface font", "Menus, labels and notes. Remembered in this browser."),
+          size("Interface size", "Menus, labels, tables and notes. The puzzle has its own A− A+ on its page.", UI_SCALES, LS.get("size-ui", 1), applyUiScale)];
 }
 function redrawCanvases() {
   if (S.view === "steps") S.steps?.update?.();
   else if (S.view === "result" && S.lastRun) renderResult(S.lastRun);
   else if (S.view === "pipeline" && S.inspect) renderPipeline();
-  else if (S.view === "puzzle" && S.puzzle) renderPuzzle();
+  else if (S.view === "puzzle" && S.puzzle) restylePuzzle();
 }
 $("#theme").append(...THEMES.map(([k, label]) => h("option", { value: k }, label)));
 $("#theme").addEventListener("change", e => {
@@ -2186,6 +2965,7 @@ lightMq.addEventListener("change", () => { if ($("#theme").value === "auto") app
 for (const k of $$("kbd[data-k]")) k.textContent = (mac ? "⌘" : "Ctrl ") + k.dataset.k;
 $("#keys").textContent = mac ? "⌘↵ run · ⌘S save · ⌘/ comment · ⌘1–3 files" : "Ctrl↵ run · Ctrl S save · Ctrl / comment · Ctrl 1–3 files";
 applyTheme(LS.get("theme", "auto"), false); // last choice in this browser, until the server answers
+if (LS.get("vim", false)) VIM.enable(true);
 (async () => {
   S.meta = await api("meta");
   applyTheme(S.meta.theme ?? "auto", false); LS.set("theme", S.meta.theme ?? "auto");
