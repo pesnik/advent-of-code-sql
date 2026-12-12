@@ -158,6 +158,77 @@ pub fn sign_in_from_browser(ws: Option<&Workspace>) -> Result<BrowserSignIn> {
     }
 }
 
+/// The result of logging in through a window aocsql opened.
+pub enum WindowSignIn {
+    /// A session adventofcode.com accepted; it has been saved for every aocsql command.
+    SignedIn {
+        user: String,
+        browser: &'static str,
+        saved_to: PathBuf,
+        token: String,
+    },
+    /// The window was closed before the login finished.
+    Closed,
+    Cancelled,
+    TimedOut,
+}
+
+/// How long a login window stays open without a login.
+#[cfg(all(unix, feature = "browser-login"))]
+const LOGIN_WITHIN: Duration = Duration::from_secs(10 * 60);
+
+/// The browser [`sign_in_with_window`] would open; None if it can't here (no supported
+/// browser, no screen, or Windows).
+pub fn login_window_browser() -> Option<&'static str> {
+    #[cfg(all(unix, feature = "browser-login"))]
+    return login_browser().map(|b| b.name);
+    #[cfg(not(all(unix, feature = "browser-login")))]
+    None
+}
+
+/// Against a mock site (`AOCSQL_AOC_BASE`) a real browser is never opened, only the stand-in
+/// named by `AOCSQL_LOGIN_BROWSER`.
+#[cfg(all(unix, feature = "browser-login"))]
+fn login_browser() -> Option<crate::login_window::LoginBrowser> {
+    if std::env::var_os("AOCSQL_AOC_BASE").is_some() {
+        return std::env::var_os("AOCSQL_LOGIN_BROWSER")
+            .map(|p| crate::login_window::LoginBrowser::firefox_at(PathBuf::from(p)));
+    }
+    crate::login_window::find()
+}
+
+/// Open adventofcode.com's login page in a browser window with a throwaway profile, wait for
+/// the login, check the session with the site and save it. Blocks until then, until the
+/// window is closed, or until `cancelled` says so.
+pub fn sign_in_with_window(ws: Option<&Workspace>, cancelled: &dyn Fn() -> bool) -> Result<WindowSignIn> {
+    #[cfg(all(unix, feature = "browser-login"))]
+    {
+        use crate::login_window::Outcome;
+        let browser = login_browser().context("no browser here can open a login window")?;
+        let raw = match browser.wait_for_session(&format!("{}/auth/login", base()), LOGIN_WITHIN, cancelled)? {
+            Outcome::Session(raw) => raw,
+            Outcome::Closed => return Ok(WindowSignIn::Closed),
+            Outcome::Cancelled => return Ok(WindowSignIn::Cancelled),
+            Outcome::TimedOut => return Ok(WindowSignIn::TimedOut),
+        };
+        let token = normalize_session(&raw)?;
+        let client = match ws {
+            Some(ws) => Client::with_session(ws, token.clone()),
+            None => Client::standalone(token.clone()),
+        };
+        let user = client
+            .whoami(DayId::current_event_year())?
+            .context("adventofcode.com did not accept the new session; try again")?;
+        let saved_to = save_session(&token)?;
+        Ok(WindowSignIn::SignedIn { user, browser: browser.name, saved_to, token })
+    }
+    #[cfg(not(all(unix, feature = "browser-login")))]
+    {
+        let _ = (ws, cancelled);
+        bail!("no browser here can open a login window")
+    }
+}
+
 /// Where browser profiles live. Tests against a mock site (`AOCSQL_AOC_BASE`) point this at a
 /// fixture with `AOCSQL_BROWSER_HOME`, so they never read the real browsers.
 #[cfg(feature = "browser-login")]

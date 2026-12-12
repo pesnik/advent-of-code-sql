@@ -1496,11 +1496,11 @@ function openConnect() {
           : "Log in on adventofcode.com (with GitHub, Google, Reddit…), then come back: aocsql checks again by itself.",
           h("span", { class: "hint" }, " " + where)),
         !blockedOnly && r.problems.length ? h("ul", { class: "problems" }, ...r.problems.map(p => h("li", {}, p))) : null,
-        blockedOnly ? h("p", {}, "So aocsql can't pick up your sign-in by itself. Paste the cookie below instead: it takes a minute, about once a month. ",
+        blockedOnly ? h("p", {}, "So aocsql can't pick up your sign-in by itself. " + (win ? "Log in with the button above, or paste the cookie below. " : "Paste the cookie below instead: it takes a minute, about once a month. "),
             h("span", { class: "hint" }, "(Or give the app that runs aocsql Full Disk Access in System Settings → Privacy & Security; that lets it read all your files.)"))
           : h("a", { class: "btn sm primary", href: "https://adventofcode.com/auth/login", target: "_blank", rel: "noopener noreferrer",
           onclick: () => { waitingForLogin = true; } }, "Log in at adventofcode.com ↗")].filter(Boolean));
-      if (blockedOnly) { details.open = true; $("#keychainNote")?.remove(); setTimeout(() => input.focus(), 30); }
+      if (blockedOnly) { $("#keychainNote")?.remove(); if (!win) { details.open = true; setTimeout(() => input.focus(), 30); } }
     }
     miss.hidden = false;
   };
@@ -1509,7 +1509,28 @@ function openConnect() {
   window.addEventListener("focus", onFocus);
   dlg.addEventListener("close", () => window.removeEventListener("focus", onFocus), { once: true });
 
-  const go = h("button", { class: "btn primary big", onclick: tryBrowser }, "Use my browser's sign-in");
+  // A login window aocsql opens itself (macOS, Linux): log in there, nothing to read or copy.
+  const win = S.aoc?.login_window, winLabel = "Log in to adventofcode.com";
+  let waiting = false;
+  const cancelWindow = () => { if (waiting) api("aoc/window/cancel", {}).catch(() => {}); };
+  const openWindow = async () => {
+    waiting = true; openWin.disabled = go.disabled = true; openWin.textContent = `Waiting for you to log in in the ${win} window…`;
+    miss.hidden = true; winNote.hidden = false;
+    let r; try { r = await api("aoc/window", {}); } catch (e) { r = { ok: false, error: String(e) }; }
+    waiting = false; openWin.disabled = go.disabled = false; openWin.textContent = winLabel; winNote.hidden = true;
+    if (r.ok && r.signed_in) return signedIn(r);
+    if (r.reason === "cancelled") return;
+    miss.innerHTML = "";
+    miss.append(h("b", {}, !r.ok ? r.error : r.reason === "timeout" ? "Nobody logged in within 10 minutes." : "The window was closed before the login finished."));
+    miss.hidden = false;
+  };
+  const openWin = win ? h("button", { class: "btn primary big", onclick: openWindow }, winLabel) : null;
+  const winNote = h("div", { class: "miss", hidden: true }, h("b", {}, `Log in in the ${win} window (GitHub, Google, Reddit…).`),
+    h("p", {}, `It closes by itself within 30 seconds of logging in; quit that ${win} to finish sooner. Its temporary profile is then deleted.`),
+    h("button", { class: "btn sm", onclick: cancelWindow }, "Cancel"));
+  dlg.addEventListener("close", cancelWindow, { once: true });
+
+  const go = h("button", { class: win ? "btn big" : "btn primary big", onclick: tryBrowser }, "Use my browser's sign-in");
   const miss = h("div", { class: "miss", hidden: true });
 
   // Fallback: paste the cookie.
@@ -1532,16 +1553,19 @@ function openConnect() {
     h("div", { class: "input-row" }, input, show, use), err);
 
   body.append(
-    h("p", {}, "aocsql downloads your inputs and puzzle text and submits your answers. It uses the adventofcode.com sign-in you already have in your browser: nothing to copy."),
+    h("p", {}, "aocsql downloads your inputs and puzzle text and submits your answers. "
+      + (win ? `Log in in a separate ${win} window, or use the sign-in your browser already has: nothing to copy.` : "It uses the adventofcode.com sign-in you already have in your browser: nothing to copy.")),
+    openWin,
+    winNote,
     go,
     miss,
-    mac ? h("div", { class: "note", id: "keychainNote" }, "For Chrome, Arc, Brave or Edge, macOS asks whether ", h("code", {}, "security"), " may use the browser's ", h("b", {}, "Safe Storage"), " key. Choose ", h("b", {}, "Allow"), " (this time only); you sign in about once a month.") : null,
+    mac ? h("div", { class: "note", id: "keychainNote" }, win ? h("b", {}, "Use my browser's sign-in: ") : null, "For Chrome, Arc, Brave or Edge, macOS asks whether ", h("code", {}, "security"), " may use the browser's ", h("b", {}, "Safe Storage"), " key. Choose ", h("b", {}, "Allow"), " (this time only); you sign in about once a month.") : null,
     details,
     h("div", { class: "note" }, "Only the adventofcode.com session is read. It is checked with the site, saved to ",
       h("code", {}, S.aoc?.session_file ?? "~/.config/aocsql/session"), " (readable only by you, shared with the CLI), sent only to adventofcode.com, and never shown here."),
   );
   dialog("Sign in to adventofcode.com", body);
-  setTimeout(() => go.focus(), 30);
+  setTimeout(() => (openWin ?? go).focus(), 30);
 }
 function openSettings() {
   if (WEB) return openWebSettings();

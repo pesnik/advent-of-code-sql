@@ -73,7 +73,13 @@ one at a time, at least 5 s apart, with the configured User-Agent; the rest of t
 responsive meanwhile. Signing in reads the adventofcode.com `session` cookie from a local
 browser profile (`aocsql_core::browser`: a copy of the cookie database in a private temporary
 directory; Chromium values decrypted with the key from the macOS Keychain or the Linux secret
-service), tries the sessions newest first, and saves the first the site accepts. The session
+service), tries the sessions newest first, and saves the first the site accepts. Or the user
+logs in in a window aocsql opens (`aocsql_core::login_window`, macOS and Linux): their own
+browser with a throwaway profile, not remote-controlled while they log in. When the cookie
+appears in the profile the window is closed; a Chromium profile is then opened once more
+without a window to ask the browser for the value over its DevTools pipe, because the
+encryption on disk changes between versions. A small supervisor process quits the browser and
+deletes the profile even if aocsql is killed. The session
 cookie goes in only: no endpoint returns it, and status
 says only where it came from (`env` or `file`). Tests point the client at a local mock with
 `AOCSQL_AOC_BASE`; only then can the 5 s gap be shortened.

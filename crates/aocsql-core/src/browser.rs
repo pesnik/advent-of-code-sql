@@ -41,7 +41,7 @@ pub struct Scan {
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(crate) enum Kind {
     Firefox,
     /// Keychain service on macOS, secret-service `application` on Linux. (Windows lists no
     /// Chromium browser: it encrypts their cookies against other apps.)
@@ -60,7 +60,7 @@ struct Browser {
 }
 
 #[cfg_attr(windows, allow(dead_code))]
-const fn chromium(keychain: &'static str, secret_app: &'static str) -> Kind {
+pub(crate) const fn chromium(keychain: &'static str, secret_app: &'static str) -> Kind {
     Kind::Chromium { keychain, secret_app }
 }
 
@@ -255,7 +255,7 @@ fn blocked(name: &str, e: &std::io::Error) -> String {
 }
 
 /// Profile name and cookie database for each profile under a browser's root.
-fn list_profiles(root: &Path, kind: Kind) -> std::io::Result<Vec<(String, PathBuf)>> {
+pub(crate) fn list_profiles(root: &Path, kind: Kind) -> std::io::Result<Vec<(String, PathBuf)>> {
     let entries = std::fs::read_dir(root)?;
     let mut out: Vec<(String, PathBuf)> = entries
         .flatten()
@@ -276,13 +276,13 @@ fn list_profiles(root: &Path, kind: Kind) -> std::io::Result<Vec<(String, PathBu
     Ok(out)
 }
 
-enum Value {
+pub(crate) enum Value {
     Plain(String),
     Encrypted { blob: Vec<u8>, strip_host_hash: bool },
 }
 
-struct Row {
-    value: Value,
+pub(crate) struct Row {
+    pub(crate) value: Value,
     expires: Option<i64>,
 }
 
@@ -290,8 +290,8 @@ const HOSTS: &str = "('adventofcode.com', '.adventofcode.com')";
 
 /// The session rows of one cookie database. The browser may hold a lock on it, so a copy is
 /// read instead, from a directory only this user can open, and deleted right after.
-fn read_rows(db: &Path, kind: Kind) -> Result<Vec<Row>> {
-    let tmp = PrivateDir::new()?;
+pub(crate) fn read_rows(db: &Path, kind: Kind) -> Result<Vec<Row>> {
+    let tmp = PrivateDir::new("cookies")?;
     let copy = tmp.0.join("cookies.sqlite");
     std::fs::copy(db, &copy).context("could not copy the cookie database")?;
     let wal = PathBuf::from(format!("{}-wal", db.display()));
@@ -422,14 +422,14 @@ fn chromium_key(name: &str, _keychain: &str, _secret_app: &str) -> Result<Vec<u8
 }
 
 /// A temporary directory only the current user can open, removed on drop.
-struct PrivateDir(PathBuf);
+pub(crate) struct PrivateDir(pub(crate) PathBuf);
 
 impl PrivateDir {
-    fn new() -> Result<PrivateDir> {
+    pub(crate) fn new(purpose: &str) -> Result<PrivateDir> {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "aocsql-cookies-{}-{}",
+            "aocsql-{purpose}-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));

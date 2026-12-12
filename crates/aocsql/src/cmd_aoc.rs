@@ -35,8 +35,38 @@ pub fn init(dir: Option<PathBuf>) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Sign in with the adventofcode.com session a local browser already has, or a pasted one.
-pub fn login(ws: Option<&aocsql_core::Workspace>, paste: bool) -> Result<ExitCode> {
+/// Log in through a browser window aocsql opens. Returns whether it worked.
+fn login_window(ws: Option<&aocsql_core::Workspace>, browser: &str) -> Result<bool> {
+    println!("opening adventofcode.com in a separate {browser} window: log in there (GitHub, Google, Reddit…)");
+    println!(
+        "{}",
+        dim(
+            "(it closes by itself within 30 s of logging in, sooner if you quit it; its profile is then deleted. Ctrl-C cancels)"
+        )
+    );
+    match aoc::sign_in_with_window(ws, &|| false)? {
+        aoc::WindowSignIn::SignedIn { user, saved_to, .. } => {
+            println!(
+                "{} as {}  {}",
+                green("signed in"),
+                bold(&user),
+                dim(format!("(saved to {})", saved_to.display()))
+            );
+            return Ok(true);
+        }
+        aoc::WindowSignIn::TimedOut => println!("{} nobody logged in within 10 minutes", red("not signed in:")),
+        aoc::WindowSignIn::Closed | aoc::WindowSignIn::Cancelled => {
+            println!("{} the window was closed before the login finished", red("not signed in:"))
+        }
+    }
+    println!("run `aocsql login --window` to try again, or `aocsql login --paste`");
+    Ok(false)
+}
+
+/// Sign in with the adventofcode.com session a local browser already has, else in a login
+/// window; or with a pasted one.
+pub fn login(ws: Option<&aocsql_core::Workspace>, window: bool, paste: bool) -> Result<ExitCode> {
+    use std::io::IsTerminal;
     let client_for = |token: String| match ws {
         Some(ws) => Client::with_session(ws, token),
         None => Client::standalone(token),
@@ -49,6 +79,14 @@ pub fn login(ws: Option<&aocsql_core::Workspace>, paste: bool) -> Result<ExitCod
             .context("adventofcode.com did not accept this session (expired, or not the `session` cookie)")?;
         let path = aoc::save_session(&token)?;
         println!("{} as {}  {}", green("signed in"), bold(&user), dim(format!("(saved to {})", path.display())));
+    } else if window {
+        let browser = aoc::login_window_browser().context(
+            "can't open a login window here (it needs a screen and Chrome, Brave, Edge, Vivaldi, Chromium or \
+             Firefox, on macOS or Linux); use `aocsql login --paste`",
+        )?;
+        if !login_window(ws, browser)? {
+            return Ok(ExitCode::FAILURE);
+        }
     } else {
         println!("{}", dim("looking for an adventofcode.com sign-in in your browsers…"));
         #[cfg(target_os = "macos")]
@@ -68,6 +106,17 @@ pub fn login(ws: Option<&aocsql_core::Workspace>, paste: bool) -> Result<ExitCod
             aoc::BrowserSignIn::NotFound { searched, blocked, rejected, problems } => {
                 for p in &problems {
                     println!("  {} {p}", yellow("!"));
+                }
+                // Someone is here to log in, and a browser can open: do that instead of explaining.
+                if std::io::stdin().is_terminal()
+                    && let Some(browser) = aoc::login_window_browser()
+                {
+                    println!("{}", dim("no usable sign-in found"));
+                    let ok = login_window(ws, browser)?;
+                    if ok {
+                        note_env_session();
+                    }
+                    return Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE });
                 }
                 let readable: Vec<_> = searched.iter().filter(|b| !blocked.contains(b)).copied().collect();
                 if rejected == 0 && readable.is_empty() && !blocked.is_empty() {
@@ -98,10 +147,14 @@ pub fn login(ws: Option<&aocsql_core::Workspace>, paste: bool) -> Result<ExitCod
             }
         }
     }
+    note_env_session();
+    Ok(ExitCode::SUCCESS)
+}
+
+fn note_env_session() {
     if aoc::session_source() == Some("env") {
         println!("{}", yellow("note: AOC_SESSION is set in your environment (or .env) and takes precedence"));
     }
-    Ok(ExitCode::SUCCESS)
 }
 
 pub fn logout() -> Result<ExitCode> {

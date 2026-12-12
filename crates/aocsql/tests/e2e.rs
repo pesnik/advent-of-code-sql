@@ -510,6 +510,109 @@ fn login_uses_the_browser_sign_in_and_skips_stale_sessions() {
     assert!(!stored.exists());
 }
 
+/// A stand-in browser: a script that "logs in" by putting a cookie database in the profile
+/// it is given, then stays open until it is told to quit.
+#[cfg(unix)]
+fn login_browser(dir: &Path, cookies: Option<&Path>) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir.display();
+    let log_in = cookies.map(|c| format!("cp '{}' \"$3/cookies.sqlite\"", c.display())).unwrap_or_default();
+    let program = dir.join("fake-browser");
+    let script = format!(
+        "#!/bin/sh\necho \"$3\" > '{d}/profile-path'\necho \"$4\" > '{d}/url'\n{log_in}\n\
+         trap 'echo > \"{d}/quit\"; exit' TERM\nwhile :; do sleep 0.1; done\n"
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program.display().to_string()
+}
+
+#[cfg(unix)]
+#[test]
+fn login_window_signs_in_and_leaves_nothing_behind() {
+    let (port, _mock) = aoc_mock();
+    let xdg = tempfile::tempdir().unwrap();
+    firefox_profile(xdg.path(), "fixture", &[MOCK_TOKEN]);
+    let find = |name: &str| {
+        let root = xdg.path().join("browsers");
+        let mut dirs = vec![root];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                if e.file_name() == name {
+                    return e.path();
+                }
+                if e.path().is_dir() {
+                    dirs.push(e.path());
+                }
+            }
+        }
+        panic!("no {name}");
+    };
+    let read = |f: &str| std::fs::read_to_string(xdg.path().join(f)).unwrap().trim().to_string();
+    let mut env = mock_env(port, xdg.path());
+    env.push(("AOCSQL_LOGIN_BROWSER", login_browser(xdg.path(), Some(&find("cookies.sqlite")))));
+
+    let mut c = assert_cmd::Command::cargo_bin("aocsql").unwrap();
+    c.current_dir(xdg.path()).env("NO_COLOR", "1").env_remove("AOC_SESSION");
+    c.envs(env.iter().map(|(k, v)| (*k, v.as_str()))).args(["login", "--window"]);
+    c.assert().success().stdout(predicate::str::contains("mock-elf").and(predicate::str::contains(MOCK_TOKEN).not()));
+    assert_eq!(read("aocsql/session"), MOCK_TOKEN);
+    assert_eq!(read("url"), format!("http://127.0.0.1:{port}/auth/login"));
+    assert!(xdg.path().join("quit").exists(), "the window was closed");
+    assert!(!Path::new(&read("profile-path")).exists(), "the profile was deleted");
+}
+
+#[cfg(unix)]
+#[test]
+fn ui_login_window_can_be_cancelled_and_dies_with_the_server() {
+    let wait_for = |what: &str, done: &dyn Fn() -> bool| {
+        let t = std::time::Instant::now();
+        while !done() {
+            assert!(t.elapsed() < std::time::Duration::from_secs(15), "timed out: {what}");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
+    let (port, _mock) = aoc_mock();
+    let ws = bare_workspace();
+    let xdg = tempfile::tempdir().unwrap();
+    let mut env = mock_env(port, xdg.path());
+    env.push(("AOCSQL_LOGIN_BROWSER", login_browser(xdg.path(), None)));
+    let srv = ui_server_env(ws.path(), &env);
+    let port = srv.1;
+    let host = format!("127.0.0.1:{port}");
+    let (_, page) = http(port, "GET", "/", &host, None, "");
+    let token = page.split("const TOKEN = \"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    let call = |path: &str| http(port, "POST", path, &host, Some(&token), "{}").1;
+    assert!(call("/api/aoc/status").contains(r#""login_window":"Firefox""#));
+
+    let opened = xdg.path().join("profile-path");
+    let profile = || std::path::PathBuf::from(std::fs::read_to_string(&opened).unwrap().trim());
+    let is_open = || std::fs::read_to_string(&opened).is_ok_and(|p| p.ends_with('\n'));
+    std::thread::scope(|s| {
+        let window = s.spawn(|| call("/api/aoc/window"));
+        wait_for("the window to open", &is_open);
+        // The rest of the UI keeps working while the window waits for a person.
+        assert!(call("/api/aoc/import").contains(r#""found":false"#));
+        call("/api/aoc/window/cancel");
+        let r = window.join().unwrap();
+        assert!(r.contains(r#""signed_in":false"#) && r.contains("cancelled"), "{r}");
+    });
+    assert!(!profile().exists());
+
+    // Killing the server outright must not leave a logged-in browser or its profile around.
+    std::fs::remove_file(&opened).unwrap();
+    let _ = std::fs::remove_file(xdg.path().join("quit"));
+    let body = format!(
+        "POST /api/aoc/window HTTP/1.1\r\nHost: {host}\r\nX-Aocsql-Token: {token}\r\nContent-Length: 2\r\n\r\n{{}}"
+    );
+    let mut conn = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    std::io::Write::write_all(&mut conn, body.as_bytes()).unwrap();
+    wait_for("the second window to open", &is_open);
+    drop(srv);
+    wait_for("the browser to quit", &|| xdg.path().join("quit").exists());
+    wait_for("the profile to be deleted", &|| !profile().exists());
+}
+
 #[test]
 fn cli_fetches_and_submits_through_the_shared_flow() {
     let (port, _mock) = aoc_mock();

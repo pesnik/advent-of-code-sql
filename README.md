@@ -26,14 +26,20 @@ A local web UI built into the binary. Once it is open you only write SQL; everyt
 happens in the page, and works offline except where it talks to adventofcode.com.
 
 * **Sign in:** one click. AoC has no API sign-in; the site keeps you logged in with a
-  `session` cookie, so aocsql uses the one your browser already has: Firefox-based browsers
+  `session` cookie. On macOS and Linux, *Log in to adventofcode.com* opens the login page in
+  a separate window of your Chrome, Brave, Edge, Vivaldi, Chromium or Firefox; once you have
+  logged in, aocsql takes that one cookie, closes the window and deletes its temporary
+  profile (`aocsql login --window` in the terminal). Your password never passes through
+  aocsql, and macOS asks nothing. *Use my browser's sign-in* uses the cookie your browser
+  already has: Firefox-based browsers
   everywhere, Chrome/Arc/Brave/Edge/Vivaldi/Opera on macOS and Linux (macOS asks whether
   `security` may use the browser's *Safe Storage* key: choose *Allow*, not *Always Allow*). Not logged in yet? The dialog sends you to the login page
   and picks the sign-in up when you come back. It reads only the adventofcode.com cookie,
   checks it with the site, and saves it to `~/.config/aocsql/session` (mode 0600), shared
   with the CLI. Recent macOS keeps other apps out of browser data unless you grant Full Disk
-  Access; aocsql says so and opens the paste box instead (`aocsql login --paste` in the
-  terminal). Pasting is also the way for Safari and for Chrome on Windows.
+  Access; aocsql says so; log in in the window instead, or paste the cookie (`aocsql login --paste` in the
+  terminal). Pasting is the way for Chrome on Windows, which
+  has no login window yet.
 * **Calendar:** every day of the event with stars, a countdown to the next unlock, and
   one-click *Start*: scaffold, download the input, read the puzzle, extract the examples.
   Arm the next day and it starts by itself at unlock while the page is open. Events have
@@ -121,7 +127,7 @@ Or download an archive for your platform from [Releases](https://github.com/pesn
 
 ```bash
 aocsql ui                                       # sign in, start a day, write SQL; or, in the terminal:
-aocsql login                                    # uses the adventofcode.com sign-in your browser already has
+aocsql login                                    # your browser's adventofcode.com sign-in, or a login window
 
 aocsql new 2025 1        # scaffold + download input + extract examples and expected answers from the page
 aocsql watch 2025 1      # re-runs examples and the real input on every save
@@ -166,7 +172,7 @@ aocsql watch [Y D]                live loop
 aocsql inspect [Y D] [-p P] [--steps CTE] [--grid] [--animate]
 aocsql query [Y D] "SQL" [--grid] ad-hoc SQL on the input + helpers
 aocsql ui [--port N] [--init]     local web UI: AoC account, calendar, puzzle, editor, submit, git
-aocsql login [--paste]            sign in with your browser's adventofcode.com session · logout
+aocsql login [--window|--paste]   sign in with your browser's adventofcode.com session, or log in in a window · logout
 aocsql repl [Y D]                 interactive shell on the pinned engine (.ctes, .steps, .grid, .part N)
 aocsql shell [Y D]                the system duckdb/sqlite3 CLI with the input preloaded
 aocsql submit [Y D] [-p P] [-a ANSWER] [--commit]

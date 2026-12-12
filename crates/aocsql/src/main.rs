@@ -388,8 +388,12 @@ enum Command {
         #[arg(long)]
         init: bool,
     },
-    /// Sign in to adventofcode.com with the session your browser already has.
+    /// Sign in to adventofcode.com: with the session your browser already has, or else in a
+    /// login window aocsql opens.
     Login {
+        /// Go straight to the login window (macOS, Linux).
+        #[arg(long, conflicts_with = "paste")]
+        window: bool,
         /// Paste the `session` cookie instead of reading it from a browser.
         #[arg(long)]
         paste: bool,
@@ -488,9 +492,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
     // Commands that don't need a workspace.
     match &cli.command {
         Command::Init { dir } => return cmd_aoc::init(dir.clone()),
-        Command::Login { paste } => {
+        Command::Login { window, paste } => {
             let ws = Workspace::discover(&std::env::current_dir()?).ok();
-            return cmd_aoc::login(ws.as_ref(), *paste);
+            return cmd_aoc::login(ws.as_ref(), *window, *paste);
         }
         Command::Logout => return cmd_aoc::logout(),
         Command::Completions { shell } => {

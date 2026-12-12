@@ -13,11 +13,13 @@ use aocsql_core::runner::Solution;
 use aocsql_core::{DayId, Workspace, flow, git, scaffold};
 use serde_json::{Value, json};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Endpoints that talk to adventofcode.com (run off the main loop).
 pub const NET_ENDPOINTS: &[&str] = &[
     "/api/aoc/connect",
     "/api/aoc/import",
+    "/api/aoc/window",
     "/api/aoc/whoami",
     "/api/aoc/start",
     "/api/aoc/refresh",
@@ -26,7 +28,14 @@ pub const NET_ENDPOINTS: &[&str] = &[
 
 static NET: Mutex<()> = Mutex::new(());
 
+/// Counts login windows opened and cancelled: a window closes once it is no longer the
+/// latest, so a reloaded page can open a new one without leaving the old one behind.
+static LOGIN_WINDOW: AtomicU64 = AtomicU64::new(0);
+
 pub fn net(path: &str, ws: &Workspace, a: &Value) -> Result<Value> {
+    if path == "/api/aoc/window" {
+        return window(ws); // waits for a person: must not hold up the other calls
+    }
     let _one_at_a_time = NET.lock().unwrap_or_else(|e| e.into_inner());
     match path {
         "/api/aoc/connect" => connect(ws, a),
@@ -42,6 +51,10 @@ pub fn net(path: &str, ws: &Workspace, a: &Value) -> Result<Value> {
 pub fn local(ctx: &Ctx, path: &str, a: &Value) -> Option<Result<Value>> {
     Some(match path {
         "/api/aoc/status" => Ok(status(&ctx.ws)),
+        "/api/aoc/window/cancel" => {
+            LOGIN_WINDOW.fetch_add(1, Ordering::SeqCst);
+            Ok(json!({"ok": true}))
+        }
         "/api/aoc/logout" => logout(&ctx.ws),
         "/api/calendar" => calendar(&ctx.ws, a),
         "/api/puzzle" => puzzle(&ctx.ws, a),
@@ -92,6 +105,7 @@ fn status(ws: &Workspace) -> Value {
         "session": aoc::session_source(),          // "env" | "file" | null — never the value
         "session_file": aoc::session_file().map(|p| tilde(&p)),
         "user": cached_user(ws),
+        "login_window": aoc::login_window_browser(), // the browser it would open | null
         "event_year": DayId::current_event_year(),
         "years": flow::years(),
         "git": {"repo": repo, "hook": repo && git::hook_installed(ws), "auto_commit": cfg.git.auto_commit},
@@ -124,6 +138,22 @@ fn import(ws: &Workspace) -> Result<Value> {
             json!({"ok": true, "found": false, "searched": searched, "blocked": blocked, "rejected": rejected,
                    "problems": problems})
         }
+    })
+}
+
+/// Open a login window and answer once the user has logged in there (or given up).
+fn window(ws: &Workspace) -> Result<Value> {
+    let mine = LOGIN_WINDOW.fetch_add(1, Ordering::SeqCst) + 1;
+    let cancelled = || LOGIN_WINDOW.load(Ordering::SeqCst) != mine;
+    Ok(match aoc::sign_in_with_window(Some(ws), &cancelled)? {
+        aoc::WindowSignIn::SignedIn { user, browser, saved_to, token } => {
+            cache_user(ws, &token, &user);
+            json!({"ok": true, "signed_in": true, "user": user, "browser": browser, "saved_to": tilde(&saved_to),
+                   "env_override": aoc::session_source() == Some("env")})
+        }
+        aoc::WindowSignIn::Closed => json!({"ok": true, "signed_in": false, "reason": "closed"}),
+        aoc::WindowSignIn::Cancelled => json!({"ok": true, "signed_in": false, "reason": "cancelled"}),
+        aoc::WindowSignIn::TimedOut => json!({"ok": true, "signed_in": false, "reason": "timeout"}),
     })
 }
 

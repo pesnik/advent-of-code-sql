@@ -12,6 +12,7 @@
 //!   rendering, from the dependency-free `aocsql-sql` crate (shared with the browser)
 //! * [`aoc`]       — adventofcode.com client (polite, cached, guarded)
 //! * [`browser`]   — sign in with the adventofcode.com session your browser already has
+//! * [`login_window`] — sign in through a browser window aocsql opens (macOS, Linux)
 //! * [`examples`]  — example inputs with expected answers (scraped or your own)
 //! * [`cookbook`]  — every SQL technique and the days that use it (detected + tagged)
 //! * [`board`]     — a whiteboard per day (`board.excalidraw`)
@@ -33,6 +34,8 @@ pub mod flow;
 pub mod git;
 #[cfg(feature = "duckdb")]
 pub mod history;
+#[cfg(all(unix, feature = "browser-login"))]
+pub mod login_window;
 pub mod meta;
 pub mod notes;
 pub mod runner;
