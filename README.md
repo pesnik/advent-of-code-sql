@@ -82,9 +82,9 @@ happens in the page, and works offline except where it talks to adventofcode.com
 * **Steps:** a recursive CTE iteration by iteration, with a rows-per-iteration chart, a
   scrubber, play/pause, and the grid frontier drawn over its trail.
 * **Plan and Tests:** the engine's `EXPLAIN ANALYZE`, and every input × part × declared engine.
-* **Themes:** aocsql, 0x7A69 dark, PaperColor light/dark, GitHub dark, Gruvbox dark, Rosé
-  Pine Dawn and Catppuccin Frappé, or *Auto*, which follows the OS. Pick one in the status bar,
-  or set a repo default with `[ui] theme` in `aoc.toml`.
+* **Themes:** aocsql, PaperColor, GitHub and Gruvbox (each light and dark), Rosé Pine (Dawn,
+  main, Moon), Catppuccin (Latte, Frappé, Macchiato, Mocha) and 0x7A69 dark, or *Auto*, which
+  follows the OS. Pick one in the status bar, or set a repo default with `[ui] theme` in `aoc.toml`.
 
 It also follows your own editor: save in vim and the UI re-runs. The server binds
 127.0.0.1 only, needs a per-launch token, rejects foreign `Host` headers, and writes only

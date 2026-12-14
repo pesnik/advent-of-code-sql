@@ -138,8 +138,9 @@ pub struct AocConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct UiConfig {
     /// Default theme of `aocsql ui` (each browser can still pick its own): auto, aocsql,
-    /// 0x7a69, papercolor-light, papercolor-dark, github-dark, gruvbox, rosepine-dawn,
-    /// catppuccin-frappe.
+    /// aocsql-light, 0x7a69, papercolor-light, papercolor-dark, github-light, github-dark,
+    /// gruvbox-light, gruvbox, rosepine-dawn, rosepine, rosepine-moon, catppuccin-latte,
+    /// catppuccin-frappe, catppuccin-macchiato, catppuccin-mocha.
     pub theme: Option<String>,
 }
 

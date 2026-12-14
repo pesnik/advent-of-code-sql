@@ -19,8 +19,9 @@ auto_commit = true
 
 [ui]
 # Default theme of `aocsql ui` (your pick in its status bar wins; it is saved in ~/.config/aocsql/ui.json):
-# auto | aocsql | 0x7a69 | papercolor-light | papercolor-dark | github-dark | gruvbox
-# | rosepine-dawn | catppuccin-frappe
+# auto | aocsql | aocsql-light | 0x7a69 | papercolor-light | papercolor-dark | github-light
+# | github-dark | gruvbox-light | gruvbox | rosepine-dawn | rosepine | rosepine-moon
+# | catppuccin-latte | catppuccin-frappe | catppuccin-macchiato | catppuccin-mocha
 # theme = "auto"
 
 [postgres]
