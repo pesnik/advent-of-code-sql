@@ -4,6 +4,7 @@
 //! CLI, its MCP server, a future GPU-native studio) are thin layers over this crate.
 //!
 //! * [`workspace`] — `aoc.toml`, path conventions, day ids
+//! * [`event`]     — how many puzzles an event has (expected, then read from the site)
 //! * [`engine`]    — DuckDB / SQLite (embedded), PostgreSQL (embedded server or external),
 //!   and CLI-driven external engines behind one trait
 //! * [`runner`]    — run solutions, determinism checks, CTE pipeline inspection,
@@ -28,6 +29,7 @@ pub mod board;
 pub mod browser;
 pub mod cookbook;
 pub mod engine;
+pub mod event;
 pub mod examples;
 pub mod export;
 pub mod flow;

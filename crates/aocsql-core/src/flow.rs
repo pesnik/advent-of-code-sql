@@ -133,7 +133,7 @@ pub struct DayStatus {
 }
 
 pub fn calendar(ws: &Workspace, year: u16) -> Vec<DayStatus> {
-    (1..=DayId::days_in(year))
+    (1..=crate::event::days(ws, year))
         .filter_map(|d| DayId::new(year, d).ok())
         .map(|day| {
             let started = ws.day_dir(day).is_dir();
@@ -186,10 +186,10 @@ mod tests {
 
     #[test]
     fn days_per_event() {
-        assert_eq!(DayId::days_in(2024), 25);
-        assert_eq!(DayId::days_in(2025), 12);
-        assert!(DayId::new(2025, 12).is_ok());
-        assert!(DayId::new(2025, 13).is_err());
+        assert_eq!(DayId::expected_days(2024), 25);
+        assert_eq!(DayId::expected_days(2025), 12);
+        assert!(DayId::new(2025, 13).is_ok(), "an event's length is data, not a day-id rule");
+        assert!(DayId::new(2025, 26).is_err());
         assert!(DayId::new(2015, 25).is_ok());
     }
 

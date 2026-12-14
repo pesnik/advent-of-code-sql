@@ -1605,6 +1605,9 @@ async function loadCalendar(year = S.year) {
   if (ys.options.length !== (S.aoc?.years?.length || 0)) { ys.innerHTML = ""; for (const y of S.aoc?.years || [S.year]) ys.append(h("option", { value: y }, String(y))); }
   ys.value = S.year;
   renderCalendar();
+  // The server is asking adventofcode.com how many puzzles this event has: look again soon.
+  const shown = S.year;
+  if (r.checking) setTimeout(() => { if (S.year === shown) loadCalendar(shown); }, 3000);
 }
 $("#year").addEventListener("change", e => { LS.set("year", +e.target.value); loadCalendar(+e.target.value); });
 const pad2 = n => String(n).padStart(2, "0");

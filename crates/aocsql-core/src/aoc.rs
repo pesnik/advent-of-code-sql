@@ -4,7 +4,7 @@
 //! repo URL from `aoc.toml`), caches everything it downloads, never refetches an
 //! input, refuses to fetch locked puzzles, and keeps a ≥5 s gap between requests.
 
-use crate::workspace::{DayId, Workspace};
+use crate::workspace::{DayId, LAST_DAY, Workspace};
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use std::path::PathBuf;
@@ -243,7 +243,8 @@ fn browser_home() -> Option<PathBuf> {
 
 pub struct Client {
     agent: ureq::Agent,
-    session: String,
+    /// None for pages anyone can read, such as an event's calendar.
+    session: Option<String>,
     throttle_file: PathBuf,
 }
 
@@ -258,7 +259,12 @@ impl Client {
 
     /// A client for a specific session (e.g. one being verified before it is saved).
     pub fn with_session(ws: &Workspace, session: String) -> Client {
-        Self::build(ws.user_agent(), session, ws.state_dir().join("last-request"))
+        Self::build(ws.user_agent(), Some(session), ws.state_dir().join("last-request"))
+    }
+
+    /// A client that sends no session, for public pages; it shares the workspace's request gap.
+    pub fn anonymous(ws: &Workspace) -> Client {
+        Self::build(ws.user_agent(), None, ws.state_dir().join("last-request"))
     }
 
     /// A client outside any workspace (e.g. `aocsql login`): the default User-Agent, and the
@@ -268,10 +274,10 @@ impl Client {
         let throttle = session_file()
             .and_then(|p| p.parent().map(|d| d.join("last-request")))
             .unwrap_or_else(|| std::env::temp_dir().join("aocsql-last-request"));
-        Self::build(ua, session, throttle)
+        Self::build(ua, Some(session), throttle)
     }
 
-    fn build(user_agent: String, session: String, throttle_file: PathBuf) -> Client {
+    fn build(user_agent: String, session: Option<String>, throttle_file: PathBuf) -> Client {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .user_agent(user_agent)
             .timeout_global(Some(Duration::from_secs(30)))
@@ -304,19 +310,24 @@ impl Client {
         let _ = std::fs::write(&self.throttle_file, b"");
     }
 
+    /// The puzzles an event's calendar page links to: its last day number.
+    pub fn calendar_days(&self, year: u16) -> Result<u8> {
+        parse_calendar_days(&self.get(&format!("/{year}"))?, year)
+            .with_context(|| format!("the {year} calendar page lists no puzzles"))
+    }
+
     fn get(&self, path: &str) -> Result<String> {
         self.throttle();
-        let mut resp = self
-            .agent
-            .get(format!("{}{path}", base()))
-            .header("Cookie", format!("session={}", self.session))
-            .call()
-            .with_context(|| format!("GET {path}"))?;
+        let mut req = self.agent.get(format!("{}{path}", base()));
+        if let Some(session) = &self.session {
+            req = req.header("Cookie", format!("session={session}"));
+        }
+        let mut resp = req.call().with_context(|| format!("GET {path}"))?;
         let status = resp.status().as_u16();
         let body = resp.body_mut().read_to_string()?;
         match status {
             200 => Ok(body),
-            404 => bail!("GET {path}: 404 (puzzle not unlocked yet?)"),
+            404 => bail!("GET {path}: 404 (no such puzzle, or not unlocked yet?)"),
             400 | 500 => bail!("GET {path}: {status} (is the session token valid/expired?)"),
             s => bail!("GET {path}: HTTP {s}"),
         }
@@ -336,10 +347,11 @@ impl Client {
         self.throttle();
         let path = format!("/{}/day/{}/answer", day.year, day.day);
         let level = part.to_string();
+        let session = self.session.as_deref().context("submitting an answer needs a session")?;
         let mut resp = self
             .agent
             .post(format!("{}{path}", base()))
-            .header("Cookie", format!("session={}", self.session))
+            .header("Cookie", format!("session={session}"))
             .send_form([("level", level.as_str()), ("answer", answer)])
             .with_context(|| format!("POST {path}"))?;
         let status = resp.status().as_u16();
@@ -349,6 +361,12 @@ impl Client {
         }
         Ok(classify_submission(&body))
     }
+}
+
+/// The highest `/<year>/day/<n>` the page links to, if any.
+pub fn parse_calendar_days(html: &str, year: u16) -> Option<u8> {
+    let link = Regex::new(&format!(r#"href="/{year}/day/(\d+)""#)).ok()?;
+    link.captures_iter(html).filter_map(|c| c[1].parse::<u8>().ok()).filter(|&d| (1..=LAST_DAY).contains(&d)).max()
 }
 
 pub fn ensure_unlocked(day: DayId) -> Result<()> {
@@ -444,6 +462,14 @@ pub fn parse_puzzle(html: &str) -> PuzzlePage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calendar_days_is_the_last_day_linked() {
+        let html = r#"<a href="/2026/day/2">2</a><a href="/2026/day/12">12</a><a href="/2026/day/9">9</a>
+                      <a href="/2025/day/20">old</a><a href="/2026/leaderboard">lb</a>"#;
+        assert_eq!(parse_calendar_days(html, 2026), Some(12));
+        assert_eq!(parse_calendar_days("<p>no puzzles yet</p>", 2026), None);
+    }
 
     const PAGE: &str = r#"<main><article class="day-desc"><h2>--- Day 1: Historian &amp; Hysteria ---</h2>
 <p>For example:</p><pre><code>3   4

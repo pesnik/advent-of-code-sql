@@ -18,6 +18,9 @@ use std::str::FromStr;
 
 pub const CONFIG_FILE: &str = "aoc.toml";
 
+/// Advent ends on the 25th: no event has a puzzle after it.
+pub const LAST_DAY: u8 = 25;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct DayId {
     pub year: u16,
@@ -29,15 +32,15 @@ impl DayId {
         if !(2015..=2100).contains(&year) {
             bail!("year {year} is out of range (2015..)");
         }
-        let n = Self::days_in(year);
-        if !(1..=n).contains(&day) {
-            bail!("day {day} is out of range: {year} has {n} puzzles");
+        if !(1..=LAST_DAY).contains(&day) {
+            bail!("day {day} is out of range (1..={LAST_DAY})");
         }
         Ok(Self { year, day })
     }
 
-    /// Puzzles per event: 25 until 2024; from 2025 on, AoC runs 12 days.
-    pub fn days_in(year: u16) -> u8 {
+    /// The puzzles an event is expected to have before adventofcode.com is asked: 25 until
+    /// 2024, 12 from 2025 on. [`crate::event::days`] corrects it from the site.
+    pub fn expected_days(year: u16) -> u8 {
         if year >= 2025 { 12 } else { 25 }
     }
 
@@ -57,11 +60,12 @@ impl DayId {
         jiff::Timestamp::now() >= self.unlock_time()
     }
 
-    /// Today's puzzle, if it is December (Eastern time).
-    pub fn today() -> Option<DayId> {
+    /// Today's date as a day of Advent (December 1–25, Eastern time). Whether it has a puzzle
+    /// depends on the event's length: [`crate::event::today`] answers that.
+    pub fn advent_today() -> Option<DayId> {
         let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::fixed(jiff::tz::offset(-5)));
-        let year = now.year() as u16;
-        (now.month() == 12 && now.day() as u8 <= Self::days_in(year)).then(|| DayId { year, day: now.day() as u8 })
+        let day = now.day() as u8;
+        (now.month() == 12 && day <= LAST_DAY).then(|| DayId { year: now.year() as u16, day })
     }
 
     pub fn url(&self) -> String {

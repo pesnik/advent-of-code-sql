@@ -43,7 +43,8 @@ happens in the page, and works offline except where it talks to adventofcode.com
 * **Calendar:** every day of the event with stars, a countdown to the next unlock, and
   one-click *Start*: scaffold, download the input, read the puzzle, extract the examples.
   Arm the next day and it starts by itself at unlock while the page is open. Events have
-  12 days from 2025 on, 25 before.
+  had 12 days since 2025 and 25 before; if a day past that unlocks, aocsql reads the event's
+  calendar page once to learn the real length.
 * **Puzzle:** your copy of the puzzle text, in the current theme. Part 2 appears after part 1.
 * **Notes:** what you learned, per day, in Markdown: the trick, the SQL that did the work, what
   tripped you up, what made it fast. Public notes live beside the SQL

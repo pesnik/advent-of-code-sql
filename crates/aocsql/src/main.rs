@@ -447,15 +447,15 @@ pub fn resolve_day(ws: &Workspace, spec: &DaySpec) -> Result<DayId> {
             let year = ws
                 .day_from_path(&cwd)
                 .map(|d| d.year)
-                .or_else(|| DayId::today().map(|d| d.year))
+                .or_else(|| DayId::advent_today().map(|d| d.year))
                 .or_else(|| ws.days().last().map(|d| d.year))
                 .context("can't infer the year; pass YEAR DAY")?;
             DayId::new(year, n as u8)
         }
         [] => ws
             .day_from_path(&cwd)
-            .or_else(DayId::today)
-            .context("can't infer the day (not inside solutions/<year>/<dd>, and it's not December); pass YEAR DAY"),
+            .or_else(|| aocsql_core::event::today(ws))
+            .context("can't infer the day (not inside solutions/<year>/<dd>, and today has no puzzle); pass YEAR DAY"),
         _ => bail!("too many arguments"),
     }
 }

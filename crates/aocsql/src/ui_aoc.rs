@@ -10,10 +10,10 @@ use anyhow::{Context, Result, bail};
 use aocsql_core::aoc::{self, Client, Submission};
 use aocsql_core::meta::{DataMeta, DayInfo, Guard, guard, sha256_hex};
 use aocsql_core::runner::Solution;
-use aocsql_core::{DayId, Workspace, flow, git, scaffold};
+use aocsql_core::{DayId, Workspace, event, flow, git, scaffold};
 use serde_json::{Value, json};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Endpoints that talk to adventofcode.com (run off the main loop).
 pub const NET_ENDPOINTS: &[&str] = &[
@@ -179,9 +179,28 @@ fn logout(ws: &Workspace) -> Result<Value> {
 
 fn calendar(ws: &Workspace, a: &Value) -> Result<Value> {
     let year = a["year"].as_u64().map(|y| y as u16).unwrap_or_else(DayId::current_event_year);
-    Ok(
-        json!({"ok": true, "year": year, "now": jiff::Timestamp::now().as_millisecond(), "days": flow::calendar(ws, year)}),
-    )
+    let checking = event::check_due(ws, year) && check_event_in_background(ws, year);
+    Ok(json!({"ok": true, "year": year, "now": jiff::Timestamp::now().as_millisecond(),
+              "days": flow::calendar(ws, year), "checking": checking}))
+}
+
+/// A look at the event's calendar page is under way (at most one at a time).
+static EVENT_CHECK: AtomicBool = AtomicBool::new(false);
+
+/// Learn the event's length off the main loop, like every other adventofcode.com call; the page
+/// asks for the calendar again while `checking` is true. True while a check is running.
+fn check_event_in_background(ws: &Workspace, year: u16) -> bool {
+    if !EVENT_CHECK.swap(true, Ordering::SeqCst) {
+        let ws = ws.clone();
+        std::thread::spawn(move || {
+            {
+                let _one_at_a_time = NET.lock().unwrap_or_else(|e| e.into_inner());
+                event::check(&ws, year);
+            }
+            EVENT_CHECK.store(false, Ordering::SeqCst);
+        });
+    }
+    true
 }
 
 fn start(ws: &Workspace, a: &Value) -> Result<Value> {
