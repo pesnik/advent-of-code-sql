@@ -23,8 +23,7 @@ init AS (
         1 as block_id,
         0 as distance,
         'r' as curr_char,
-        string_split(line, '') as chars
-        -- string_split('obbvb', '') as chars        
+        string_split(line, '') as chars   
       FROM parsed
 ),
 resultset as (
