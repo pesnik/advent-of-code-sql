@@ -602,7 +602,7 @@ fn board_get(ctx: &Ctx, a: &Value) -> Result<Value> {
     let d = day_id(a)?;
     let p = board::path(&ctx.ws, d);
     Ok(json!({"ok": true, "content": board::read(&ctx.ws, d),
-              "path": p.strip_prefix(&ctx.ws.root).unwrap_or(&p).display().to_string()}))
+              "path": ctx.ws.rel(&p)}))
 }
 
 fn board_save(ctx: &Ctx, a: &Value) -> Result<Value> {
@@ -617,7 +617,7 @@ fn notes_get(ctx: &Ctx, a: &Value) -> Result<Value> {
     let one = |w: notes::Which| {
         let p = notes::path(&ctx.ws, d, w);
         json!({"content": notes::read(&ctx.ws, d, w), "starter": notes::starter(&ctx.ws, d, w),
-               "path": p.strip_prefix(&ctx.ws.root).unwrap_or(&p).display().to_string()})
+               "path": ctx.ws.rel(&p)})
     };
     Ok(json!({"ok": true, "public": one(notes::Which::Public), "private": one(notes::Which::Private)}))
 }

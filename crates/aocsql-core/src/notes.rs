@@ -48,8 +48,10 @@ pub fn read(ws: &Workspace, day: DayId, which: Which) -> Option<String> {
 pub fn starter(ws: &Workspace, day: DayId, which: Which) -> String {
     let title = DayInfo::load(&ws.day_dir(day).join("day.toml")).ok().and_then(|i| i.title).unwrap_or_default();
     match which {
+        // LF whatever the template was saved with: the page's editor only ever sends LF.
         Which::Public => std::fs::read_to_string(ws.templates_dir().join("notes.md"))
             .unwrap_or_else(|_| TEMPLATE.to_string())
+            .replace("\r\n", "\n")
             .replace("{{year}}", &day.year.to_string())
             .replace("{{day}}", &day.day.to_string())
             .replace("{{title}}", &title)
@@ -58,9 +60,10 @@ pub fn starter(ws: &Workspace, day: DayId, which: Which) -> String {
     }
 }
 
-/// Still exactly the starter text: nothing written yet.
+/// Still exactly the starter text: nothing written yet. Line endings and trailing spaces don't count.
 pub fn is_starter(ws: &Workspace, day: DayId, which: Which, text: &str) -> bool {
-    text.trim() == starter(ws, day, which).trim()
+    let norm = |s: &str| s.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_string();
+    norm(text) == norm(&starter(ws, day, which))
 }
 
 /// Save a note. Empty text (or the untouched starter) removes the file, so no empty notes
@@ -145,6 +148,19 @@ mod tests {
         assert!(s.starts_with("# 2024 day 3: Mull It Over\n"), "{s}");
         assert!(s.contains("## SQL techniques"));
         assert_eq!(write(&ws, day, Which::Public, &s).unwrap(), None);
+        assert!(read(&ws, day, Which::Public).is_none());
+    }
+
+    #[test]
+    fn a_crlf_template_still_gives_an_lf_starter() {
+        let (_d, ws, day) = ws();
+        let tpl = ws.templates_dir().join("notes.md");
+        let crlf = std::fs::read_to_string(&tpl).unwrap().replace('\n', "\r\n");
+        std::fs::write(&tpl, &crlf).unwrap();
+        let s = starter(&ws, day, Which::Public);
+        assert!(!s.contains('\r'), "the page's editor sends LF, so the starter must be LF too");
+        assert_eq!(write(&ws, day, Which::Public, &s).unwrap(), None);
+        assert_eq!(write(&ws, day, Which::Public, &s.replace('\n', "\r\n")).unwrap(), None);
         assert!(read(&ws, day, Which::Public).is_none());
     }
 

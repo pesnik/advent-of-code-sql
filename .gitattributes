@@ -1,1 +1,4 @@
+# LF on every checkout, Windows included: templates and assets are compiled in with include_str!
+# and written into workspaces, and the UI editor only ever sends LF back.
+* text=auto eol=lf
 crates/aocsql/ui/board/** linguist-generated=true -diff

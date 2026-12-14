@@ -239,6 +239,15 @@ impl Workspace {
         self.abs(&self.config.templates_dir)
     }
 
+    /// `p` relative to the workspace root, with `/` between parts on every OS: for showing to
+    /// people and agents. A path outside the workspace is shown as it is.
+    pub fn rel(&self, p: &Path) -> String {
+        match p.strip_prefix(&self.root) {
+            Ok(r) => r.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+            Err(_) => p.display().to_string(),
+        }
+    }
+
     pub fn day_dir(&self, d: DayId) -> PathBuf {
         self.solutions_dir().join(d.year.to_string()).join(format!("{:02}", d.day))
     }

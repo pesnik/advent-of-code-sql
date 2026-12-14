@@ -122,7 +122,7 @@ fn tools() -> Value {
 }
 
 fn rel(ctx: &Ctx, p: &std::path::Path) -> String {
-    p.strip_prefix(&ctx.ws.root).unwrap_or(p).display().to_string()
+    ctx.ws.rel(p)
 }
 
 fn get_day(args: &Value) -> Result<DayId> {
