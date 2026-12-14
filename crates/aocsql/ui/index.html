@@ -58,6 +58,8 @@
   --sel: #4c6519; --cursorline: #242424; --linenr: #666666; --grid-wall: #4d4d4d;
   --com-style: normal;
 }
+/* Vim's NonText: grey below the last line, so the dark area grows with the text. */
+[data-theme="0x7a69"] .eob { display: block; background: #4d4d4d; color: #add8e6; }
 /* PaperColor (background=light) */
 [data-theme="papercolor-light"] {
   color-scheme: light;
@@ -94,16 +96,16 @@
   --sel: #1d3a5c; --cursorline: #161b22; --linenr: #6e7681; --grid-wall: #444c56;
   --com-style: normal;
 }
-/* gruvbox, background=dark, contrast medium */
+/* gruvbox, background=dark, contrast medium, 256 colors (Vim with notermguicolors) */
 [data-theme="gruvbox"] {
   color-scheme: dark;
-  --bg: #282828; --panel: #1d2021; --panel2: #32302f; --hover: #3c3836;
-  --line: #32302f; --line2: #504945; --line3: #665c54;
-  --text: #ebdbb2; --code: #ebdbb2; --dim: #a89984; --faint: #7c6f64;
-  --acc: #fabd2f; --on-acc: #282828;
-  --ok: #b8bb26; --warn: #fe8019; --err: #fb4934; --info: #83a598;
-  --sx-kw: #fb4934; --sx-fn: #b8bb26; --sx-str: #b8bb26; --sx-num: #d3869b; --sx-com: #928374; --sx-tbl: #fabd2f; --sx-qid: #83a598;
-  --sel: #504945; --cursorline: #3c3836; --linenr: #7c6f64; --grid-wall: #665c54;
+  --bg: #262626; --panel: #1c1c1c; --panel2: #303030; --hover: #3a3a3a;
+  --line: #303030; --line2: #4e4e4e; --line3: #626262;
+  --text: #ffd7af; --code: #ffd7af; --dim: #949494; --faint: #767676;
+  --acc: #ffaf00; --on-acc: #262626;
+  --ok: #afaf00; --warn: #ff8700; --err: #d75f5f; --info: #87afaf;
+  --sx-kw: #d75f5f; --sx-fn: #afaf00; --sx-str: #afaf00; --sx-num: #d787af; --sx-com: #8a8a8a; --sx-tbl: #ffaf00; --sx-qid: #87afaf;
+  --sel: #4e4e4e; --cursorline: #3a3a3a; --linenr: #767676; --grid-wall: #626262;
   --fn-weight: 700;
 }
 /* rosepine_dawn */
@@ -297,6 +299,7 @@ main { grid-area: main; display: grid; grid-template-columns: var(--split, 50%) 
 .gutter div { padding-right: 10px; height: var(--lh); }
 .gutter div.err { color: var(--on-acc); background: var(--err); }
 .code { position: relative; flex: 1; min-width: 0; }
+.eob { display: none; position: absolute; left: 0; right: 0; bottom: 0; top: max(0px, calc(var(--pad) + var(--lines, 1) * var(--lh) - var(--scroll, 0px))); overflow: hidden; padding-left: var(--pad); font: var(--code-fs)/var(--lh) var(--mono); white-space: pre; pointer-events: none; }
 .code pre, .code textarea { position: absolute; inset: 0; margin: 0; padding: var(--pad) var(--pad) 40vh; font: var(--code-fs)/var(--lh) var(--mono); tab-size: 4; white-space: pre; overflow: auto; border: 0; }
 /* The highlighted text sits above the (transparent) textarea, so the selection is painted
    under the characters, as in a real editor, instead of over them. */
@@ -686,6 +689,7 @@ footer .busy::before { content: ""; display: inline-block; width: 8px; height: 8
       <div class="tab" data-file="setup"><span class="dot"></span><span class="nm">setup.sql</span></div>
     </div>
     <div class="editor">
+      <div class="eob" id="eob" aria-hidden="true"></div>
       <div class="gutter" id="gutter"></div>
       <div class="code">
         <div class="errband" id="errband"></div>
@@ -804,7 +808,8 @@ function highlight(src) {
   }
   return out + "\n ";
 }
-const ta = $("#src"), hl = $("#hl"), gutter = $("#gutter"), errband = $("#errband");
+const ta = $("#src"), hl = $("#hl"), gutter = $("#gutter"), errband = $("#errband"), eob = $("#eob");
+eob.textContent = "~\n".repeat(200);
 let errLine = null;
 function renderEditor() {
   const v = ta.value;
@@ -822,6 +827,8 @@ function syncScroll() {
   // itself can clamp short of the textarea, whose scroll range also counts its end padding.)
   if (hl.firstChild) hl.firstChild.style.transform = `translate(${-ta.scrollLeft}px, ${-ta.scrollTop}px)`;
   gutter.scrollTop = ta.scrollTop;
+  eob.style.setProperty("--lines", gutter.childElementCount - 1); // the last child is the end spacer
+  eob.style.setProperty("--scroll", ta.scrollTop + "px");
   if (errLine) { errband.style.display = "block"; errband.style.top = (12 + (errLine - 1) * lineH() - ta.scrollTop) + "px"; }
   else errband.style.display = "none";
 }
